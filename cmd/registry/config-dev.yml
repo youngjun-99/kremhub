@@ -1,0 +1,36 @@
+version: 0.1
+log:
+  level: debug
+  fields:
+    service: registry
+    environment: development
+storage:
+    delete:
+      enabled: true
+    cache:
+        blobdescriptor: inmemory
+    filesystem:
+        rootdirectory: /var/lib/registry
+    maintenance:
+        uploadpurging:
+            enabled: false
+    tag:
+      concurrencylimit: 8
+http:
+    addr: :5000
+    # :5001 is the dotgan console (DOTGAN_CONSOLE_ADDR)
+    debug:
+        addr: :5002
+        prometheus:
+            enabled: true
+            path: /metrics
+    headers:
+        X-Content-Type-Options: [nosniff]
+auth:
+    dotgan:
+        realm: dotgan
+health:
+  storagedriver:
+    enabled: true
+    interval: 10s
+    threshold: 3
