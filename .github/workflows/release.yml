@@ -50,5 +50,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          # Pin the baked-in version to the release tag. The trailing -X wins
+          # over the git-describe value from the Dockerfile's version stage.
+          build-args: |
+            LDFLAGS=-s -w -X github.com/distribution/distribution/v3/version.version=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

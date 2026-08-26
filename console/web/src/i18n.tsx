@@ -13,7 +13,7 @@ const en = {
   passphrase: "passphrase",
   engage: "engage",
   authenticating: "authenticating…",
-  loginFooter: "돗간 — self-hosted docker registry",
+  loginFooter: "Dotgan — self-hosted docker registry",
 
   // forced password change
   forceTitle: "Set a new password",
@@ -33,7 +33,7 @@ const en = {
   registryUnreachable: "registry unreachable",
   tempPasswordBanner: "you are on a temporary password —",
   changeItNow: "change it now",
-  footer: "Dotgan (돗간) — docker registry with a built-in console",
+  footer: "Dotgan — docker registry with a built-in console",
 
   // account modal
   accountTitle: "my account",
@@ -181,7 +181,7 @@ const ko: typeof en = {
   passphrase: "비밀번호",
   engage: "접속",
   authenticating: "인증 중…",
-  loginFooter: "돗간 — 셀프호스팅 도커 레지스트리",
+  loginFooter: "Dotgan — 셀프호스팅 도커 레지스트리",
 
   // forced password change
   forceTitle: "새 비밀번호 설정",
@@ -201,7 +201,7 @@ const ko: typeof en = {
   registryUnreachable: "레지스트리 응답 없음",
   tempPasswordBanner: "임시 비밀번호를 쓰고 있습니다 —",
   changeItNow: "지금 변경하기",
-  footer: "Dotgan (돗간) — 콘솔이 내장된 도커 레지스트리",
+  footer: "Dotgan — 콘솔이 내장된 도커 레지스트리",
 
   // account modal
   accountTitle: "내 계정",

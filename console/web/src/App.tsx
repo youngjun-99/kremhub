@@ -170,7 +170,6 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 text-xs text-muted">
           <span>
             <span className="font-semibold text-ink">Dotgan</span>
-            <span className="mx-1.5 text-faint">·</span>돗간
             {version && (
               <>
                 <span className="mx-1.5 text-faint">·</span>v{version}
