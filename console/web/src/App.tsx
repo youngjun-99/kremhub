@@ -96,7 +96,7 @@ export default function App() {
   if (user === "loading") {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-faint">
-        <span className="cursor-block">dotgan </span>
+        <span className="cursor-block">Dotgan </span>
       </div>
     );
   }
@@ -117,11 +117,9 @@ export default function App() {
       <header className="border-b border-line bg-panel">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-3 pb-1">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-600 text-sm font-semibold text-white">
-              돗
-            </span>
+            <img src="/logo.png" alt="Dotgan" className="h-8 w-8" />
             <div className="leading-tight">
-              <p className="text-[15px] font-semibold">dotgan</p>
+              <p className="text-[15px] font-semibold">Dotgan</p>
               <p className="text-[11px] text-faint">container registry</p>
             </div>
             <span className="ml-3 flex items-center gap-1.5 text-xs text-muted">
@@ -171,7 +169,7 @@ export default function App() {
       <footer className="border-t border-line bg-panel">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 text-xs text-muted">
           <span>
-            <span className="font-semibold text-ink">dotgan</span>
+            <span className="font-semibold text-ink">Dotgan</span>
             <span className="mx-1.5 text-faint">·</span>돗간
             {version && (
               <>

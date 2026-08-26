@@ -33,7 +33,7 @@ const en = {
   registryUnreachable: "registry unreachable",
   tempPasswordBanner: "you are on a temporary password —",
   changeItNow: "change it now",
-  footer: "dotgan (돗간) — docker registry with a built-in console",
+  footer: "Dotgan (돗간) — docker registry with a built-in console",
 
   // account modal
   accountTitle: "my account",
@@ -201,7 +201,7 @@ const ko: typeof en = {
   registryUnreachable: "레지스트리 응답 없음",
   tempPasswordBanner: "임시 비밀번호를 쓰고 있습니다 —",
   changeItNow: "지금 변경하기",
-  footer: "dotgan (돗간) — 콘솔이 내장된 도커 레지스트리",
+  footer: "Dotgan (돗간) — 콘솔이 내장된 도커 레지스트리",
 
   // account modal
   accountTitle: "내 계정",

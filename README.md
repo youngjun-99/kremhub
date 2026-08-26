@@ -1,6 +1,6 @@
-# dotgan · 돗간
+# Dotgan · 돗간
 
-> *dotgan* (돗간) — "dot" from docker + *gotgan* (곳간), the storehouse of Joseon-era Korea.
+> *Dotgan* (돗간) — "dot" from docker + *gotgan* (곳간), the storehouse of Joseon-era Korea.
 > 컨테이너 이미지를 쌓아두는 곳. A place to stack your containers.
 
 ```bash
@@ -49,7 +49,7 @@ keep 5001 on your internal network (or behind your reverse proxy's auth).
 ```mermaid
 sequenceDiagram
     participant GH as GitHub Actions
-    participant R as dotgan (:5000 registry, :5001 console)
+    participant R as Dotgan (:5000 registry, :5001 console)
     participant DB as postgres | sqlite
     participant OP as operator browser
 
@@ -260,7 +260,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v dotgan:/var/lib/registry nyj5979/dotg
 ```mermaid
 sequenceDiagram
     participant GH as GitHub Actions
-    participant R as dotgan (:5000 registry, :5001 console)
+    participant R as Dotgan (:5000 registry, :5001 console)
     participant DB as postgres | sqlite
     participant OP as 운영자 브라우저
 

@@ -29,11 +29,9 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <div className="w-full max-w-sm">
         <div className="reveal mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 font-semibold text-white">
-              돗
-            </span>
+            <img src="/logo.png" alt="Dotgan" className="h-9 w-9" />
             <div className="leading-tight">
-              <p className="text-[15px] font-semibold">dotgan</p>
+              <p className="text-[15px] font-semibold">Dotgan</p>
               <p className="text-xs text-muted">{t("loginSubtitle")}</p>
             </div>
           </div>
