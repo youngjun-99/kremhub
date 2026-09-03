@@ -1,5 +1,4 @@
-// Class-based dark mode, nginx-proxy-guard style: `.dark` on <html>,
-// persisted in localStorage, defaulting to the system preference.
+// Class-based dark mode persisted in localStorage, defaulting to the system preference.
 import { useEffect, useState } from "react";
 
 const STORAGE_KEY = "dotgan_theme";

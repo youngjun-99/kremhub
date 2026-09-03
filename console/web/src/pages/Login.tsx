@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, type User } from "../api";
 import { LangToggle, useLang } from "../i18n";
+import { ThemeToggle } from "../theme";
 import { ErrorLine, Field } from "../ui";
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
@@ -25,20 +26,29 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm">
+    <div className="login-shell flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="relative z-10 w-full max-w-sm">
         <div className="reveal mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Dotgan" className="h-9 w-9" />
+            <span className="brand-mark brand-mark-lg">
+              <img src="/logo.png" alt="" className="h-8 w-8" />
+            </span>
             <div className="leading-tight">
-              <p className="text-[15px] font-semibold">Dotgan</p>
+              <p className="text-base font-semibold tracking-[-0.01em]">Dotgan</p>
               <p className="text-xs text-muted">{t("loginSubtitle")}</p>
             </div>
           </div>
-          <LangToggle />
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <LangToggle />
+          </div>
         </div>
 
-        <form onSubmit={submit} className="panel reveal p-6" style={{ animationDelay: "80ms" }}>
+        <form onSubmit={submit} className="panel login-panel reveal p-6" style={{ animationDelay: "80ms" }}>
+          <div className="mb-5 flex items-center justify-between border-b border-line pb-4">
+            <span className="microlabel">CONTROL PLANE ACCESS</span>
+            <span className="status-chip"><span className="led" aria-hidden /> TLS</span>
+          </div>
           <ErrorLine error={error} />
           <Field label={t("operatorId")}>
             <input

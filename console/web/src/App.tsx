@@ -112,19 +112,28 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* header + tab row, NPG style */}
-      <header className="border-b border-line bg-panel">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 pt-3 pb-1">
+    <div className="app-shell flex min-h-dvh flex-col">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+      <header className="app-header sticky top-0 z-40 border-b border-line">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pt-3 pb-1 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Dotgan" className="h-8 w-8" />
+            <span className="brand-mark">
+              <img src="/logo.png" alt="" className="h-7 w-7" />
+            </span>
             <div className="leading-tight">
-              <p className="text-[15px] font-semibold">Dotgan</p>
-              <p className="text-[11px] text-faint">container registry</p>
+              <p className="text-[15px] font-semibold tracking-[-0.01em]">Dotgan</p>
+              <p className="text-[10px] font-medium tracking-[0.08em] text-faint uppercase">registry control plane</p>
             </div>
-            <span className="ml-3 flex items-center gap-1.5 text-xs text-muted">
+            <span className="status-chip ml-1 sm:ml-3">
               <span className={`led ${healthy ? "" : "led-down"}`} aria-hidden />
-              {healthy ? t("registryOnline") : t("registryUnreachable")}
+              <span className="hidden sm:inline">
+                {healthy ? t("registryOnline") : t("registryUnreachable")}
+              </span>
+              <span className="sr-only sm:hidden">
+                {healthy ? t("registryOnline") : t("registryUnreachable")}
+              </span>
             </span>
           </div>
 
@@ -132,24 +141,25 @@ export default function App() {
             <ThemeToggle />
             <LangToggle />
             <button
-              className="btn btn-ghost ml-2 gap-2 text-[13px] font-medium"
+              className="account-button btn btn-ghost ml-0 gap-2 text-[13px] font-medium sm:ml-2"
               onClick={() => setAccountOpen(true)}
               title={t("accountTitle")}
             >
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-[11px] font-semibold text-white">
                 {(user.displayName || user.username).slice(0, 1).toUpperCase()}
               </span>
-              {user.displayName || user.username}
+              <span className="hidden max-w-32 truncate md:inline">{user.displayName || user.username}</span>
             </button>
           </div>
         </div>
 
-        <nav className="mx-auto -mb-px flex max-w-6xl gap-1 px-6">
+        <nav aria-label="Primary" className="scrollbar-none mx-auto -mb-px flex max-w-6xl gap-1 overflow-x-auto px-4 sm:px-6">
           {TABS.map(({ id, labelKey }) => (
             <button
               key={id}
               onClick={() => navigate(id)}
               className={`tab-item ${tab === id ? "active" : ""}`}
+              aria-current={tab === id ? "page" : undefined}
             >
               <Icon name={id} />
               {t(labelKey)}
@@ -158,16 +168,16 @@ export default function App() {
         </nav>
       </header>
 
-      <main className="reveal mx-auto w-full max-w-6xl grow p-6">
+      <main id="main-content" className="reveal mx-auto w-full max-w-6xl grow px-4 py-6 sm:px-6 sm:py-8">
         {tab === "repositories" && <Repositories />}
         {tab === "secrets" && <Secrets />}
         {tab === "logs" && <Logs />}
         {tab === "settings" && <Settings me={user} />}
       </main>
 
-      {/* footer, NPG style: product · version · links */}
+      {/* Product metadata and operational links. */}
       <footer className="border-t border-line bg-panel">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 text-xs text-muted">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span>
             <span className="font-semibold text-ink">Dotgan</span>
             {version && (

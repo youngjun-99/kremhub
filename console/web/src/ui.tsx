@@ -1,4 +1,4 @@
-// Small shared UI primitives (nginx-proxy-guard style: light, slate, blue).
+// Shared UI primitives for the Dotgan registry control plane.
 import { type ReactNode, useEffect, useState } from "react";
 import { useLang } from "./i18n";
 
