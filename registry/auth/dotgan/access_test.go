@@ -176,6 +176,22 @@ func TestDisabledCredentialDenied(t *testing.T) {
 	}
 }
 
+func TestCredentialExpiryInvalidatesCachedAuthentication(t *testing.T) {
+	ac, s := testController(t)
+	cred := addCredential(t, s, "temporary", "pw", true, true)
+	expires := time.Now().UTC().Add(75 * time.Millisecond)
+	if err := s.UpdateCredentialExpiry(context.Background(), cred.ID, &expires); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ac.Authorized(request("temporary", "pw"), pullAccess("a")); err != nil {
+		t.Fatalf("credential denied before expiry: %v", err)
+	}
+	time.Sleep(time.Until(expires) + 25*time.Millisecond)
+	if _, err := ac.Authorized(request("temporary", "pw"), pullAccess("a")); err == nil {
+		t.Fatal("cached credential authorized after expiry")
+	}
+}
+
 func TestCacheHitAndInvalidate(t *testing.T) {
 	ac, s := testController(t)
 	cred := addCredential(t, s, "ci", "pw", true, true)

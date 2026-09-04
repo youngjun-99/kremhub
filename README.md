@@ -29,6 +29,8 @@ docker run -d -p 5000:5000 -p 5001:5001 -v dotgan:/var/lib/registry nyj5979/dotg
   repositories by their first path segment
 - Image retention: cap how many images each repository keeps (global default + per-repo
   override) — the oldest are deleted automatically, `latest` is always kept
+- Immutable-tag rules, storage accounting, queued garbage collection, signed webhooks,
+  expiring registry secrets, verified backup/restore, and optional queued Trivy scans
 
 
 ## Layout
@@ -144,8 +146,14 @@ For UI work run `cd console/web && npm run dev` — vite proxies `/api` to `:500
 | `DOTGAN_ADMIN_PASSWORD` | initial admin password. If unset, the account starts as `admin/admin` and the console **forces a password change on first login** | `admin` |
 | `DOTGAN_JWT_SECRET` | console session JWT signing key | (generated, kept in DB) |
 | `DOTGAN_CONSOLE_ADDR` | console listen address | `:5001` |
+| `DOTGAN_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
+| `DOTGAN_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
+| `DOTGAN_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
 
 The `REGISTRY_*` prefix is consumed by the upstream configuration parser, hence `DOTGAN_*`.
+
+See [registry operations](docs/dotgan-operations.md) for API routes, safe GC,
+backup/restore, webhook signing and SSRF policy, and pinned Trivy guidance.
 
 The auth section of config.yml:
 

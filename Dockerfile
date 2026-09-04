@@ -49,10 +49,13 @@ RUN --mount=type=bind,target=/src \
     --mount=target=/go/pkg/mod,type=cache \
     --mount=type=bind,source=/tmp/.ldflags,target=/tmp/.ldflags,from=version \
       set -x ; xx-go build -tags "${BUILDTAGS}" -trimpath -ldflags "$(cat /tmp/.ldflags) ${LDFLAGS}" -o /usr/bin/registry ./cmd/registry \
-      && xx-verify --static /usr/bin/registry
+      && xx-go build -tags "${BUILDTAGS}" -trimpath -ldflags "${LDFLAGS}" -o /usr/bin/dotgan-backup ./cmd/dotgan-backup \
+      && xx-verify --static /usr/bin/registry \
+      && xx-verify --static /usr/bin/dotgan-backup
 
 FROM scratch AS binary
 COPY --from=build /usr/bin/registry /
+COPY --from=build /usr/bin/dotgan-backup /
 
 FROM base AS releaser
 ARG TARGETOS
@@ -64,7 +67,7 @@ RUN --mount=from=binary,target=/build \
     --mount=type=bind,source=/tmp/.version,target=/tmp/.version,from=version \
       VERSION=$(cat /tmp/.version) \
       && mkdir -p /out \
-      && cp /build/registry /src/README.md /src/LICENSE . \
+      && cp /build/registry /build/dotgan-backup /src/README.md /src/LICENSE . \
       && tar -czvf "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz" * \
       && sha256sum -z "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz" | awk '{ print $1 }' > "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz.sha256"
 
@@ -72,9 +75,10 @@ FROM scratch AS artifact
 COPY --from=releaser /out /
 
 FROM alpine:${ALPINE_VERSION}
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates postgresql-client
 COPY cmd/registry/config-dev.yml /etc/distribution/config.yml
 COPY --from=binary /registry /bin/registry
+COPY --from=binary /dotgan-backup /bin/dotgan-backup
 VOLUME ["/var/lib/registry"]
 ENV OTEL_TRACES_EXPORTER=none
 # 5000: registry API (/v2), 5001: dotgan console (UI + /api)

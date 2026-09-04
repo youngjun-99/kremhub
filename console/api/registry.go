@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
 	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
 )
@@ -125,13 +126,14 @@ func (c *registryClient) tags(repo string) ([]string, error) {
 }
 
 type manifestInfo struct {
-	Digest       string     `json:"digest"`
-	MediaType    string     `json:"mediaType"`
-	TotalSize    int64      `json:"totalSize"`
-	LayerCount   int        `json:"layerCount"`
-	Platforms    []string   `json:"platforms,omitempty"`
-	Architecture string     `json:"architecture,omitempty"`
-	Created      *time.Time `json:"created,omitempty"`
+	Digest       string           `json:"digest"`
+	MediaType    string           `json:"mediaType"`
+	TotalSize    int64            `json:"totalSize"`
+	LayerCount   int              `json:"layerCount"`
+	Platforms    []string         `json:"platforms,omitempty"`
+	Architecture string           `json:"architecture,omitempty"`
+	Created      *time.Time       `json:"created,omitempty"`
+	Blobs        map[string]int64 `json:"-"`
 }
 
 type manifestDoc struct {
@@ -141,10 +143,12 @@ type manifestDoc struct {
 		Size   int64  `json:"size"`
 	} `json:"config"`
 	Layers []struct {
-		Size int64 `json:"size"`
+		Digest string `json:"digest"`
+		Size   int64  `json:"size"`
 	} `json:"layers"`
 	Manifests []struct {
 		Digest   string `json:"digest"`
+		Size     int64  `json:"size"`
 		Platform struct {
 			OS           string `json:"os"`
 			Architecture string `json:"architecture"`
@@ -163,10 +167,12 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 	info := &manifestInfo{
 		Digest:    hdr.Get("Docker-Content-Digest"),
 		MediaType: doc.MediaType,
+		Blobs:     map[string]int64{},
 	}
 
 	if len(doc.Manifests) > 0 { // image index / manifest list
 		for i, m := range doc.Manifests {
+			info.Blobs[m.Digest] = m.Size
 			if m.Platform.OS != "" || m.Platform.Architecture != "" {
 				info.Platforms = append(info.Platforms, m.Platform.OS+"/"+m.Platform.Architecture)
 			}
@@ -178,8 +184,10 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 				continue // attestation manifests etc. may not resolve; skip
 			}
 			info.TotalSize += child.Config.Size
+			info.Blobs[child.Config.Digest] = child.Config.Size
 			for _, l := range child.Layers {
 				info.TotalSize += l.Size
+				info.Blobs[l.Digest] = l.Size
 			}
 			info.LayerCount += len(child.Layers)
 		}
@@ -187,8 +195,10 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 	}
 
 	info.TotalSize = doc.Config.Size
+	info.Blobs[doc.Config.Digest] = doc.Config.Size
 	for _, l := range doc.Layers {
 		info.TotalSize += l.Size
+		info.Blobs[l.Digest] = l.Size
 	}
 	info.LayerCount = len(doc.Layers)
 
@@ -331,6 +341,11 @@ func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {
 // reference) by deleting its storage subtree. Content-addressed blobs stay
 // behind until `registry garbage-collect`; they are unreachable meanwhile.
 func (h *Handler) handleDeleteRepository(w http.ResponseWriter, r *http.Request) {
+	if !registrymaintenance.BeginMutation() {
+		writeError(w, http.StatusServiceUnavailable, "registry maintenance in progress")
+		return
+	}
+	defer registrymaintenance.EndMutation()
 	repo, ok := repoParam(w, r)
 	if !ok {
 		return
@@ -338,6 +353,22 @@ func (h *Handler) handleDeleteRepository(w http.ResponseWriter, r *http.Request)
 	if h.storageRoot == "" {
 		writeError(w, http.StatusNotImplemented, "repository deletion requires filesystem storage")
 		return
+	}
+	tags, err := h.registry.tags(repo)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	for _, tag := range tags {
+		immutable, err := h.store.IsTagImmutable(r.Context(), repo, tag)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "tag policy unavailable")
+			return
+		}
+		if immutable {
+			writeError(w, http.StatusConflict, "repository contains immutable tag "+tag)
+			return
+		}
 	}
 	// repoNamePattern forbids path traversal (no empty or dot-only segments).
 	dir := filepath.Join(h.storageRoot, "docker", "registry", "v2", "repositories", filepath.FromSlash(repo))

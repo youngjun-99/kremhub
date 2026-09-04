@@ -47,7 +47,10 @@ type perm struct {
 	pull             bool
 	pushScope        store.PushScope
 	pushRepositories map[string]struct{}
+	expiresAt        *time.Time
 }
+
+func (p perm) expired(at time.Time) bool { return p.expiresAt != nil && !at.Before(*p.expiresAt) }
 
 func (p perm) canPush(repository string) bool {
 	switch p.pushScope {
@@ -191,6 +194,10 @@ func requestIP(r *http.Request) string {
 // path (docker sends credentials on every request).
 func (ac *accessController) authenticate(ctx context.Context, username, password string) (perm, error) {
 	if p, ok := ac.cache.get(username, password); ok {
+		if p.expired(time.Now().UTC()) {
+			ac.cache.invalidate(username)
+			return perm{}, auth.ErrAuthenticationFailure
+		}
 		return p, nil
 	}
 
@@ -203,7 +210,7 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		}
 		return perm{}, fmt.Errorf("dotgan: credential lookup: %w", err)
 	}
-	if cred.Disabled() {
+	if cred.Disabled() || cred.Expired(time.Now().UTC()) {
 		return perm{}, auth.ErrAuthenticationFailure
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(password)); err != nil {
@@ -214,6 +221,7 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		pull:             cred.CanPull,
 		pushScope:        cred.PushScope,
 		pushRepositories: make(map[string]struct{}, len(cred.PushRepositories)),
+		expiresAt:        cred.ExpiresAt,
 	}
 	for _, repository := range cred.PushRepositories {
 		p.pushRepositories[repository] = struct{}{}

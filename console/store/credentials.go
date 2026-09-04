@@ -42,6 +42,7 @@ type RegistryCredential struct {
 	Scope            string
 	IsSystem         bool
 	DisabledAt       *time.Time
+	ExpiresAt        *time.Time
 	LastUsedAt       *time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -50,21 +51,27 @@ type RegistryCredential struct {
 // Disabled reports whether the credential is currently disabled.
 func (c *RegistryCredential) Disabled() bool { return c.DisabledAt != nil }
 
-const credentialColumns = `id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, last_used_at, created_at, updated_at`
+// Expired reports whether this credential must be rejected at at.
+func (c *RegistryCredential) Expired(at time.Time) bool {
+	return c.ExpiresAt != nil && !at.Before(*c.ExpiresAt)
+}
+
+const credentialColumns = `id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at`
 
 func scanCredential(row interface{ Scan(...any) error }) (*RegistryCredential, error) {
 	var (
-		c                                            RegistryCredential
-		disabledAt, lastUsedAt, createdAt, updatedAt timestamp
+		c                                                       RegistryCredential
+		disabledAt, expiresAt, lastUsedAt, createdAt, updatedAt timestamp
 	)
 	if err := row.Scan(&c.ID, &c.Username, &c.Description, &c.PasswordHash, &c.CanPull, &c.CanPush, &c.PushScope,
-		&c.Scope, &c.IsSystem, &disabledAt, &lastUsedAt, &createdAt, &updatedAt); err != nil {
+		&c.Scope, &c.IsSystem, &disabledAt, &expiresAt, &lastUsedAt, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	c.DisabledAt = disabledAt.Ptr()
+	c.ExpiresAt = expiresAt.Ptr()
 	c.LastUsedAt = lastUsedAt.Ptr()
 	c.CreatedAt = createdAt.Time()
 	c.UpdatedAt = updatedAt.Time()
@@ -101,10 +108,10 @@ func (s *Store) CreateCredential(ctx context.Context, c *RegistryCredential) err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO registry_credential
-		(id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, last_used_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		(id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		c.ID, c.Username, c.Description, c.PasswordHash, c.CanPull, c.CanPush, c.PushScope, c.Scope, c.IsSystem,
-		nullTime(c.DisabledAt), nullTime(c.LastUsedAt), c.CreatedAt, c.UpdatedAt); err != nil {
+		nullTime(c.DisabledAt), nullTime(c.ExpiresAt), nullTime(c.LastUsedAt), c.CreatedAt, c.UpdatedAt); err != nil {
 		return err
 	}
 	if err := s.insertPushRepositories(ctx, tx, c.ID, repositories, c.CreatedAt); err != nil {
@@ -185,6 +192,83 @@ func (s *Store) ListCredentials(ctx context.Context) ([]*RegistryCredential, err
 func (s *Store) UpdateCredentialPassword(ctx context.Context, id, passwordHash string) error {
 	res, err := s.exec(ctx, `UPDATE registry_credential SET password_hash = ?, updated_at = ? WHERE id = ?`,
 		passwordHash, utcNow(), id)
+	if err != nil {
+		return err
+	}
+	return requireRowAffected(res)
+}
+
+// RotateCredential atomically replaces the password and, when requested, expiry.
+func (s *Store) RotateCredential(ctx context.Context, id, passwordHash string, updateExpiry bool, expiresAt *time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	query := `UPDATE registry_credential SET password_hash = ?, updated_at = ?`
+	args := []any{passwordHash, utcNow()}
+	if updateExpiry {
+		query += `, expires_at = ?`
+		args = append(args, nullTime(expiresAt))
+	}
+	query += ` WHERE id = ?`
+	args = append(args, id)
+	res, err := tx.ExecContext(ctx, s.rebind(query), args...)
+	if err != nil {
+		return err
+	}
+	if err := requireRowAffected(res); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// UpdateCredentialLifecycle atomically updates any supplied push scope and expiry.
+func (s *Store) UpdateCredentialLifecycle(ctx context.Context, id string, scope *PushScope, repositories []string, updateExpiry bool, expiresAt *time.Time) error {
+	var err error
+	if scope != nil {
+		repositories, err = validatePushAccess(*scope, repositories)
+		if err != nil {
+			return err
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := utcNow()
+	if scope != nil {
+		res, err := tx.ExecContext(ctx, s.rebind(`UPDATE registry_credential SET can_pull=?,can_push=?,push_scope=?,updated_at=? WHERE id=?`), true, *scope != PushScopeNone, *scope, now, id)
+		if err != nil {
+			return err
+		}
+		if err := requireRowAffected(res); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM credential_push_repository WHERE credential_id=?`), id); err != nil {
+			return err
+		}
+		if err := s.insertPushRepositories(ctx, tx, id, repositories, now); err != nil {
+			return err
+		}
+	}
+	if updateExpiry {
+		res, err := tx.ExecContext(ctx, s.rebind(`UPDATE registry_credential SET expires_at=?,updated_at=? WHERE id=?`), nullTime(expiresAt), now, id)
+		if err != nil {
+			return err
+		}
+		if err := requireRowAffected(res); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UpdateCredentialExpiry replaces the optional expiry instant.
+func (s *Store) UpdateCredentialExpiry(ctx context.Context, id string, expiresAt *time.Time) error {
+	res, err := s.exec(ctx, `UPDATE registry_credential SET expires_at = ?, updated_at = ? WHERE id = ?`,
+		nullTime(expiresAt), utcNow(), id)
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/distribution/distribution/v3/console/store"
 )
@@ -20,6 +21,48 @@ func testSecretHandler(t *testing.T) (*Handler, *store.Store) {
 	}
 	t.Cleanup(func() { s.Close() })
 	return &Handler{store: s}, s
+}
+
+func TestSecretExpiryCreateUpdateClearAndRotate(t *testing.T) {
+	h, s := testSecretHandler(t)
+	first := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	w, req := secretRequest(t, http.MethodPost, "/api/secrets", `{"username":"expiring","expiresAt":"`+first.Format(time.RFC3339)+`"}`)
+	h.handleCreateSecret(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create=%d %s", w.Code, w.Body.String())
+	}
+	credential, err := s.GetCredentialByUsername(context.Background(), "expiring")
+	if err != nil || credential.ExpiresAt == nil || !credential.ExpiresAt.Equal(first) {
+		t.Fatalf("created expiry=%v,%v", credential, err)
+	}
+	second := first.Add(time.Hour)
+	w, req = secretRequest(t, http.MethodPatch, "/api/secrets/"+credential.ID, `{"expiresAt":"`+second.Format(time.RFC3339)+`"}`)
+	req.SetPathValue("id", credential.ID)
+	h.handleUpdateSecret(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("update=%d %s", w.Code, w.Body.String())
+	}
+	w, req = secretRequest(t, http.MethodPost, "/api/secrets/"+credential.ID+"/rotate", `{"expiresAt":"`+second.Add(time.Hour).Format(time.RFC3339)+`"}`)
+	req.SetPathValue("id", credential.ID)
+	h.handleRotateSecret(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("rotate=%d %s", w.Code, w.Body.String())
+	}
+	w, req = secretRequest(t, http.MethodPatch, "/api/secrets/"+credential.ID, `{"clearExpiresAt":true}`)
+	req.SetPathValue("id", credential.ID)
+	h.handleUpdateSecret(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("clear=%d %s", w.Code, w.Body.String())
+	}
+	credential, err = s.GetCredential(context.Background(), credential.ID)
+	if err != nil || credential.ExpiresAt != nil {
+		t.Fatalf("cleared expiry=%v,%v", credential, err)
+	}
+	w, req = secretRequest(t, http.MethodPost, "/api/secrets", `{"username":"already-expired","expiresAt":"2000-01-01T00:00:00Z"}`)
+	h.handleCreateSecret(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("past expiry status=%d %s", w.Code, w.Body.String())
+	}
 }
 
 func secretRequest(t *testing.T, method, target, body string) (*httptest.ResponseRecorder, *http.Request) {

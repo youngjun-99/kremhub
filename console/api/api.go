@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ type Handler struct {
 	registry    *registryClient
 	storageRoot string // filesystem storage root ("" for other drivers)
 	mux         *http.ServeMux
+	jobs        *maintenanceJobs
+	webhooks    *webhookManager
+	scans       *scanManager
 }
 
 // New builds the console API. registryAddr is the registry's own HTTP address
@@ -36,6 +40,9 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 		registry:    newRegistryClient(registryAddr, registryTLS),
 		storageRoot: storageRoot,
 	}
+	h.jobs = newMaintenanceJobs(s, storageRoot)
+	h.webhooks = newWebhookManager(s)
+	h.scans = newScanManager(s, trivyRunner{path: os.Getenv("DOTGAN_TRIVY_PATH")})
 
 	mux := http.NewServeMux()
 
@@ -48,6 +55,10 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	mux.HandleFunc("PATCH /api/secrets/{id}", h.auth(h.handleUpdateSecret))
 	mux.HandleFunc("POST /api/secrets/{id}/rotate", h.auth(h.handleRotateSecret))
 	mux.HandleFunc("DELETE /api/secrets/{id}", h.auth(h.handleDeleteSecret))
+	mux.HandleFunc("GET /api/tag-immutability-rules", h.auth(h.handleListTagRules))
+	mux.HandleFunc("POST /api/tag-immutability-rules", h.auth(h.handleCreateTagRule))
+	mux.HandleFunc("PUT /api/tag-immutability-rules/{id}", h.auth(h.handleUpdateTagRule))
+	mux.HandleFunc("DELETE /api/tag-immutability-rules/{id}", h.auth(h.handleDeleteTagRule))
 
 	mux.HandleFunc("GET /api/users", h.auth(h.handleListUsers))
 	mux.HandleFunc("POST /api/users", h.auth(h.handleCreateUser))
@@ -69,6 +80,22 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	mux.HandleFunc("GET /api/repo-policy", h.auth(h.handleGetRepoPolicy))
 	mux.HandleFunc("PUT /api/repo-policy", h.auth(h.handleSetRepoPolicy))
 	mux.HandleFunc("POST /api/maintenance/cleanup", h.auth(h.handleCleanupNow))
+	mux.HandleFunc("POST /api/maintenance/gc", h.auth(h.handleCreateGCRun))
+	mux.HandleFunc("GET /api/maintenance/gc/runs", h.auth(h.handleListGCRuns))
+	mux.HandleFunc("GET /api/maintenance/gc/settings", h.auth(h.handleGetGCSettings))
+	mux.HandleFunc("PUT /api/maintenance/gc/settings", h.auth(h.handlePutGCSettings))
+	mux.HandleFunc("GET /api/storage/usage", h.auth(h.handleStorageUsage))
+	mux.HandleFunc("GET /api/webhooks", h.auth(h.handleListWebhooks))
+	mux.HandleFunc("POST /api/webhooks", h.auth(h.handleCreateWebhook))
+	mux.HandleFunc("PUT /api/webhooks/{id}", h.auth(h.handleUpdateWebhook))
+	mux.HandleFunc("DELETE /api/webhooks/{id}", h.auth(h.handleDeleteWebhook))
+	mux.HandleFunc("POST /api/webhooks/{id}/rotate", h.auth(h.handleRotateWebhook))
+	mux.HandleFunc("GET /api/webhooks/{id}/deliveries", h.auth(h.handleListWebhookDeliveries))
+	mux.HandleFunc("POST /api/scans", h.auth(h.handleTriggerScan))
+	mux.HandleFunc("GET /api/scans", h.auth(h.handleListScans))
+	mux.HandleFunc("GET /api/scans/{id}", h.auth(h.handleGetScan))
+	mux.HandleFunc("GET /api/scan-settings", h.auth(h.handleGetScanSettings))
+	mux.HandleFunc("PUT /api/scan-settings", h.auth(h.handlePutScanSettings))
 	mux.HandleFunc("GET /api/tags", h.auth(h.handleListTags))
 	mux.HandleFunc("GET /api/manifest", h.auth(h.handleGetManifest))
 	mux.HandleFunc("DELETE /api/manifest", h.auth(h.handleDeleteManifest))

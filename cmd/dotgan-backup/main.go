@@ -1,0 +1,509 @@
+// dotgan-backup creates and verifies consistent filesystem registry backups.
+// Run backup and restore while registry writes are stopped. PostgreSQL
+// credentials are inherited only through DOTGAN_DATABASE_URL.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type fileRecord struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+type backupManifest struct {
+	Version   int          `json:"version"`
+	Database  string       `json:"database"`
+	CreatedAt time.Time    `json:"createdAt"`
+	Files     []fileRecord `json:"files"`
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fatal("usage: dotgan-backup <backup|verify|restore> [flags]")
+	}
+	var err error
+	switch os.Args[1] {
+	case "backup":
+		err = backup(os.Args[2:])
+	case "verify":
+		err = verifyCommand(os.Args[2:])
+	case "restore":
+		err = restore(os.Args[2:])
+	default:
+		err = fmt.Errorf("unknown command %q", os.Args[1])
+	}
+	if err != nil {
+		fatal(err.Error())
+	}
+}
+func fatal(message string) { fmt.Fprintln(os.Stderr, message); os.Exit(1) }
+
+func backup(args []string) error {
+	f := flag.NewFlagSet("backup", flag.ContinueOnError)
+	out := f.String("output", "", "new backup directory")
+	root := f.String("storage-root", "", "filesystem storage root")
+	sqlitePath := f.String("sqlite", "", "console SQLite path")
+	offline := f.Bool("offline", false, "confirm registry writes are stopped")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if !*offline {
+		return errors.New("backup requires --offline confirmation")
+	}
+	if *out == "" || *root == "" {
+		return errors.New("--output and --storage-root are required")
+	}
+	if _, err := os.Stat(*out); !os.IsNotExist(err) {
+		return errors.New("output already exists")
+	}
+	parent := filepath.Dir(*out)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".dotgan-backup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	excludes := map[string]bool{}
+	if os.Getenv("DOTGAN_DATABASE_URL") == "" && *sqlitePath != "" {
+		for _, path := range []string{*sqlitePath, *sqlitePath + "-wal", *sqlitePath + "-shm"} {
+			absolute, err := filepath.Abs(path)
+			if err != nil {
+				return err
+			}
+			excludes[absolute] = true
+		}
+	}
+	if err := copyTreeExcept(*root, filepath.Join(tmp, "blobs"), excludes); err != nil {
+		return fmt.Errorf("copy registry blobs: %w", err)
+	}
+	database := "sqlite"
+	if databaseURL := os.Getenv("DOTGAN_DATABASE_URL"); databaseURL != "" {
+		database = "postgres"
+		cmd := exec.CommandContext(context.Background(), "pg_dump", "--format=custom", "--file", filepath.Join(tmp, "console.pgdump"))
+		cmd.Env = append(os.Environ(), "PGDATABASE="+databaseURL)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("pg_dump failed: %w", err)
+		}
+	} else {
+		if *sqlitePath == "" {
+			return errors.New("--sqlite is required when DOTGAN_DATABASE_URL is unset")
+		}
+		info, err := os.Stat(*sqlitePath)
+		if err != nil {
+			return fmt.Errorf("open SQLite source: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("SQLite source is not a regular file")
+		}
+		db, err := sql.Open("sqlite", "file:"+*sqlitePath+"?_pragma=busy_timeout(5000)")
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(tmp, "console.sqlite")
+		statement := `VACUUM INTO '` + strings.ReplaceAll(dest, "'", "''") + `'`
+		_, err = db.Exec(statement)
+		closeErr := db.Close()
+		if err != nil {
+			return fmt.Errorf("SQLite VACUUM INTO: %w", err)
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	manifest, err := buildManifest(tmp, database)
+	if err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "manifest.json"), append(raw, '\n'), 0600); err != nil {
+		return err
+	}
+	if err := verifyBackup(tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, *out); err != nil {
+		return fmt.Errorf("publish backup atomically: %w", err)
+	}
+	return nil
+}
+
+func verifyCommand(args []string) error {
+	f := flag.NewFlagSet("verify", flag.ContinueOnError)
+	dir := f.String("backup", "", "backup directory")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if *dir == "" {
+		return errors.New("--backup is required")
+	}
+	return verifyBackup(*dir)
+}
+
+func restore(args []string) error {
+	f := flag.NewFlagSet("restore", flag.ContinueOnError)
+	dir := f.String("backup", "", "verified backup directory")
+	root := f.String("storage-root", "", "filesystem storage root")
+	sqlitePath := f.String("sqlite", "", "console SQLite path")
+	confirm := f.String("confirm", "", "must be RESTORE")
+	offline := f.Bool("offline", false, "confirm registry is stopped")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if !*offline || *confirm != "RESTORE" {
+		return errors.New("restore requires --offline and --confirm RESTORE")
+	}
+	if *dir == "" || *root == "" {
+		return errors.New("--backup and --storage-root are required")
+	}
+	if err := verifyBackup(*dir); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(*dir, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	var manifest backupManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return err
+	}
+	if manifest.Database == "postgres" && os.Getenv("DOTGAN_DATABASE_URL") == "" {
+		return errors.New("DOTGAN_DATABASE_URL is required for PostgreSQL restore")
+	}
+	if manifest.Database == "sqlite" && *sqlitePath == "" {
+		return errors.New("--sqlite is required for SQLite restore")
+	}
+	dbTmp := ""
+	if manifest.Database == "sqlite" {
+		stagingFile, err := os.CreateTemp(filepath.Dir(*root), ".dotgan-db-restore-")
+		if err != nil {
+			return err
+		}
+		dbTmp = stagingFile.Name()
+		if err := stagingFile.Close(); err != nil {
+			return err
+		}
+		if err := os.Remove(dbTmp); err != nil {
+			return err
+		}
+		if err := copyFile(filepath.Join(*dir, "console.sqlite"), dbTmp, 0600); err != nil {
+			return err
+		}
+		defer os.Remove(dbTmp)
+		if err := verifySQLite(dbTmp); err != nil {
+			return fmt.Errorf("verify staged SQLite database: %w", err)
+		}
+	}
+	staged := *root + ".restore-tmp"
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		return errors.New("staging path already exists")
+	}
+	if err := copyTree(filepath.Join(*dir, "blobs"), staged); err != nil {
+		return err
+	}
+	defer os.RemoveAll(staged)
+	suffix := time.Now().UTC().Format("20060102T150405Z")
+	previous := *root + ".pre-restore-" + suffix
+	_, rootErr := os.Stat(*root)
+	rootExisted := rootErr == nil
+	if rootErr != nil && !os.IsNotExist(rootErr) {
+		return rootErr
+	}
+	if _, err := os.Stat(previous); !os.IsNotExist(err) {
+		return errors.New("pre-restore storage path already exists")
+	}
+	if rootExisted {
+		if err := os.Rename(*root, previous); err != nil {
+			return err
+		}
+	}
+	rollbackStorage := func() {
+		_ = os.RemoveAll(*root)
+		if rootExisted {
+			_ = os.Rename(previous, *root)
+		}
+	}
+	if err := os.Rename(staged, *root); err != nil {
+		if rootExisted {
+			_ = os.Rename(previous, *root)
+		}
+		return err
+	}
+	if manifest.Database == "postgres" {
+		databaseURL := os.Getenv("DOTGAN_DATABASE_URL")
+		cmd := exec.CommandContext(context.Background(), "pg_restore", "--clean", "--if-exists", "--exit-on-error", "--single-transaction", filepath.Join(*dir, "console.pgdump"))
+		cmd.Env = append(os.Environ(), "PGDATABASE="+databaseURL)
+		if err := cmd.Run(); err != nil {
+			rollbackStorage()
+			return fmt.Errorf("pg_restore failed: %w", err)
+		}
+	} else {
+		old := *sqlitePath + ".pre-restore-" + suffix
+		databaseInsideRoot, err := pathWithin(*root, *sqlitePath)
+		if err != nil {
+			rollbackStorage()
+			return err
+		}
+		if !databaseInsideRoot {
+			if _, err := os.Stat(old); !os.IsNotExist(err) {
+				rollbackStorage()
+				return errors.New("pre-restore database path already exists")
+			}
+			if err := os.Rename(*sqlitePath, old); err != nil && !os.IsNotExist(err) {
+				rollbackStorage()
+				return err
+			}
+		}
+		if err := os.MkdirAll(filepath.Dir(*sqlitePath), 0700); err != nil {
+			rollbackStorage()
+			return err
+		}
+		if err := os.Rename(dbTmp, *sqlitePath); err != nil {
+			if !databaseInsideRoot {
+				_ = os.Rename(old, *sqlitePath)
+			}
+			rollbackStorage()
+			return err
+		}
+	}
+	return nil
+}
+
+func verifySQLite(path string) error {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var result string
+	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("integrity_check: %s", result)
+	}
+	return nil
+}
+
+func copyTree(src, dst string) error { return copyTreeExcept(src, dst, nil) }
+func copyTreeExcept(src, dst string, excludes map[string]bool) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		if excludes[absolute] {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink is not allowed: %s", rel)
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unsupported file type: %s", rel)
+		}
+		return copyFile(path, target, info.Mode().Perm())
+	})
+}
+
+func pathWithin(parent, child string) (bool, error) {
+	parentAbs, err := filepath.Abs(parent)
+	if err != nil {
+		return false, err
+	}
+	childAbs, err := filepath.Abs(child)
+	if err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(parentAbs, childAbs)
+	if err != nil {
+		return false, err
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+}
+func copyFile(src, dst string, mode fs.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	ok := false
+	defer func() {
+		out.Close()
+		if !ok {
+			os.Remove(dst)
+		}
+	}()
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+func buildManifest(dir, database string) (backupManifest, error) {
+	m := backupManifest{Version: 1, Database: database, CreatedAt: time.Now().UTC()}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, path)
+		record, err := hashFile(path, filepath.ToSlash(rel))
+		if err != nil {
+			return err
+		}
+		m.Files = append(m.Files, record)
+		return nil
+	})
+	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
+	return m, err
+}
+func hashFile(path, name string) (fileRecord, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return fileRecord{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return fileRecord{}, err
+	}
+	return fileRecord{Path: name, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}
+func verifyBackup(dir string) error {
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	var m backupManifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	if m.Version != 1 {
+		return fmt.Errorf("unsupported backup manifest version %d", m.Version)
+	}
+	if m.Database != "sqlite" && m.Database != "postgres" {
+		return errors.New("unsupported database backup type")
+	}
+	expected := make(map[string]fileRecord, len(m.Files))
+	for _, want := range m.Files {
+		if filepath.IsAbs(want.Path) || strings.HasPrefix(filepath.Clean(want.Path), "..") {
+			return errors.New("unsafe manifest path")
+		}
+		if _, duplicate := expected[want.Path]; duplicate {
+			return fmt.Errorf("duplicate manifest path %s", want.Path)
+		}
+		expected[want.Path] = want
+		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(want.Path)))
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("backup entry is not a regular file: %s", want.Path)
+		}
+		got, err := hashFile(filepath.Join(dir, filepath.FromSlash(want.Path)), want.Path)
+		if err != nil {
+			return err
+		}
+		if got.Size != want.Size || got.SHA256 != want.SHA256 {
+			return fmt.Errorf("verification failed for %s", want.Path)
+		}
+	}
+	wantDatabase := "console.sqlite"
+	if m.Database == "postgres" {
+		wantDatabase = "console.pgdump"
+	}
+	if _, ok := expected[wantDatabase]; !ok {
+		return fmt.Errorf("backup is missing %s", wantDatabase)
+	}
+	if m.Database == "sqlite" {
+		if err := verifySQLite(filepath.Join(dir, wantDatabase)); err != nil {
+			return fmt.Errorf("SQLite integrity verification: %w", err)
+		}
+	} else {
+		cmd := exec.CommandContext(context.Background(), "pg_restore", "--list", filepath.Join(dir, wantDatabase))
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("PostgreSQL archive verification: %w", err)
+		}
+	}
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == dir || d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "manifest.json" {
+			return nil
+		}
+		if _, ok := expected[rel]; !ok {
+			return fmt.Errorf("unrecorded backup file %s", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return nil
+}

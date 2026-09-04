@@ -22,7 +22,7 @@ IMAGE_TAG ?= latest
 IMAGE_NAME ?= $(IMAGE_REPO):$(IMAGE_TAG)
 
 # Project binaries.
-COMMANDS=registry digest registry-api-descriptor-template
+COMMANDS=registry digest registry-api-descriptor-template dotgan-backup
 
 # Allow turning off function inlining and variable registerization
 ifeq (${DISABLE_OPTIMIZATION},true)

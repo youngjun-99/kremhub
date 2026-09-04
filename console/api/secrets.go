@@ -28,6 +28,7 @@ type secretView struct {
 	PushScope        store.PushScope `json:"pushScope"`
 	PushRepositories []string        `json:"pushRepositories"`
 	Disabled         bool            `json:"disabled"`
+	ExpiresAt        *time.Time      `json:"expiresAt"`
 	LastUsedAt       *time.Time      `json:"lastUsedAt"`
 	CreatedAt        time.Time       `json:"createdAt"`
 }
@@ -42,6 +43,7 @@ func toSecretView(c *store.RegistryCredential) secretView {
 		PushScope:        c.PushScope,
 		PushRepositories: c.PushRepositories,
 		Disabled:         c.Disabled(),
+		ExpiresAt:        c.ExpiresAt,
 		LastUsedAt:       c.LastUsedAt,
 		CreatedAt:        c.CreatedAt,
 	}
@@ -53,6 +55,13 @@ type secretAccessRequest struct {
 	CanPush          *bool            `json:"canPush"`
 	PushScope        *store.PushScope `json:"pushScope"`
 	PushRepositories []string         `json:"pushRepositories"`
+}
+
+func validateFutureExpiry(expiresAt *time.Time) error {
+	if expiresAt != nil && !expiresAt.After(time.Now().UTC()) {
+		return fmt.Errorf("expiresAt must be in the future")
+	}
+	return nil
 }
 
 func (r secretAccessRequest) resolve(defaultScope store.PushScope) (store.PushScope, []string, error) {
@@ -110,9 +119,10 @@ func (h *Handler) handleListSecrets(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username    string `json:"username"`
-		Description string `json:"description"`
-		CanPull     bool   `json:"canPull"` // accepted but pull is always granted
+		Username    string     `json:"username"`
+		Description string     `json:"description"`
+		CanPull     bool       `json:"canPull"` // accepted but pull is always granted
+		ExpiresAt   *time.Time `json:"expiresAt"`
 		secretAccessRequest
 	}
 	if !readJSON(w, r, &req) {
@@ -120,6 +130,10 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	if !usernamePattern.MatchString(req.Username) {
 		writeError(w, http.StatusBadRequest, "username must be lowercase alphanumeric with ._- (2-64 chars)")
+		return
+	}
+	if err := validateFutureExpiry(req.ExpiresAt); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if _, err := h.store.GetCredentialByUsername(r.Context(), req.Username); err == nil {
@@ -151,11 +165,13 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		CanPush:          pushScope != store.PushScopeNone,
 		PushScope:        pushScope,
 		PushRepositories: pushRepositories,
+		ExpiresAt:        req.ExpiresAt,
 	}
 	if err := h.store.CreateCredential(r.Context(), cred); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.auditMutation(r, "secret_create", cred.ID)
 
 	// The plaintext secret is returned exactly once and never stored.
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -175,6 +191,16 @@ func (h *Handler) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "system credential")
 		return
 	}
+	var req struct {
+		ExpiresAt *time.Time `json:"expiresAt"`
+	}
+	if r.ContentLength > 0 && !readJSON(w, r, &req) {
+		return
+	}
+	if err := validateFutureExpiry(req.ExpiresAt); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	secret, err := generateSecret()
 	if err != nil {
@@ -186,12 +212,16 @@ func (h *Handler) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := h.store.UpdateCredentialPassword(r.Context(), cred.ID, string(hash)); err != nil {
+	if err := h.store.RotateCredential(r.Context(), cred.ID, string(hash), req.ExpiresAt != nil, req.ExpiresAt); err != nil {
 		writeStoreError(w, err)
 		return
 	}
+	if req.ExpiresAt != nil {
+		cred.ExpiresAt = req.ExpiresAt
+	}
 	// Old secret must stop working immediately, not after the cache TTL.
 	dotganauth.Invalidate(cred.Username)
+	h.auditMutation(r, "secret_rotate", cred.ID)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"secret":    toSecretView(cred),
@@ -214,13 +244,18 @@ func (h *Handler) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dotganauth.Invalidate(cred.Username)
+	h.auditMutation(r, "secret_delete", cred.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // handleUpdateSecret atomically replaces a credential's push scope. Pull is
 // always granted.
 func (h *Handler) handleUpdateSecret(w http.ResponseWriter, r *http.Request) {
-	var req secretAccessRequest
+	var req struct {
+		secretAccessRequest
+		ExpiresAt      *time.Time `json:"expiresAt"`
+		ClearExpiresAt bool       `json:"clearExpiresAt"`
+	}
 	if !readJSON(w, r, &req) {
 		return
 	}
@@ -233,22 +268,35 @@ func (h *Handler) handleUpdateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "system credential")
 		return
 	}
-	if req.PushScope == nil && req.CanPush == nil {
-		writeError(w, http.StatusBadRequest, "pushScope is required")
+	if req.PushScope == nil && req.CanPush == nil && req.ExpiresAt == nil && !req.ClearExpiresAt {
+		writeError(w, http.StatusBadRequest, "pushScope or expiry change is required")
 		return
 	}
-	pushScope, pushRepositories, err := req.resolve(cred.PushScope)
+	if req.ExpiresAt != nil && req.ClearExpiresAt {
+		writeError(w, http.StatusBadRequest, "expiresAt conflicts with clearExpiresAt")
+		return
+	}
+	if err := validateFutureExpiry(req.ExpiresAt); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pushScope, pushRepositories, err := req.secretAccessRequest.resolve(cred.PushScope)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.store.UpdateCredentialPushAccess(r.Context(), cred.ID, pushScope, pushRepositories); err != nil {
+	var scopeUpdate *store.PushScope
+	if req.PushScope != nil || req.CanPush != nil {
+		scopeUpdate = &pushScope
+	}
+	if err := h.store.UpdateCredentialLifecycle(r.Context(), cred.ID, scopeUpdate, pushRepositories, req.ExpiresAt != nil || req.ClearExpiresAt, req.ExpiresAt); err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	// Permissions are cached in the auth verify cache — flush so the change
 	// applies to the next docker request, not after the TTL.
 	dotganauth.Invalidate(cred.Username)
+	h.auditMutation(r, "secret_update", cred.ID)
 
 	updated, err := h.store.GetCredential(r.Context(), cred.ID)
 	if err != nil {

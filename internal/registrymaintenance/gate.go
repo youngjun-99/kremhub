@@ -1,0 +1,51 @@
+// Package registrymaintenance coordinates destructive maintenance with live
+// registry mutation requests in this single-process distribution fork.
+package registrymaintenance
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+var gate struct {
+	sync.Mutex
+	paused bool
+	active int
+}
+
+// BeginMutation enters the mutation gate, or returns false while maintenance is paused.
+func BeginMutation() bool {
+	gate.Lock()
+	defer gate.Unlock()
+	if gate.paused {
+		return false
+	}
+	gate.active++
+	return true
+}
+func EndMutation() { gate.Lock(); gate.active--; gate.Unlock() }
+
+// Pause rejects new mutations and waits for mutations already inside the registry to finish.
+func Pause(ctx context.Context) error {
+	gate.Lock()
+	gate.paused = true
+	gate.Unlock()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		gate.Lock()
+		active := gate.active
+		gate.Unlock()
+		if active == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			Resume()
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+func Resume() { gate.Lock(); gate.paused = false; gate.Unlock() }

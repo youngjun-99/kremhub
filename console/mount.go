@@ -20,7 +20,9 @@ import (
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/console/web"
+	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/registry"
+	"github.com/distribution/distribution/v3/registry/handlers"
 )
 
 // EnvConsoleAddr sets the console listen address (default :5001).
@@ -44,6 +46,7 @@ func mount(config *configuration.Configuration, next http.Handler) http.Handler 
 			store.EnvDatabaseURL, err)
 	}
 	logrus.Infof("dotgan console: using %s database", s.Dialect())
+	handlers.RegisterTagPolicyChecker(s.IsTagImmutable)
 
 	if err := bootstrapAdmin(ctx, s); err != nil {
 		logrus.Fatalf("dotgan console: admin bootstrap failed: %v", err)
@@ -96,7 +99,17 @@ func mount(config *configuration.Configuration, next http.Handler) http.Handler 
 
 	// The registry port is left untouched: docker clients talk /v2/* here,
 	// operators talk to the console port.
-	return next
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutating := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete
+		if mutating && strings.HasPrefix(r.URL.Path, "/v2/") {
+			if !registrymaintenance.BeginMutation() {
+				http.Error(w, `{"errors":[{"code":"UNAVAILABLE","message":"registry maintenance in progress"}]}`, http.StatusServiceUnavailable)
+				return
+			}
+			defer registrymaintenance.EndMutation()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // serveConsole runs the console's own HTTP server. It lives and dies with the

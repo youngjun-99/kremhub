@@ -30,6 +30,71 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestTagImmutabilityRules(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	rule := &TagImmutabilityRule{RepositoryGlob: "release/*", TagGlob: "v[0-9]*"}
+	if err := s.CreateTagImmutabilityRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		repo, tag string
+		want      bool
+	}{
+		{"release/api", "v12", true}, {"release/api", "latest", false}, {"dev/api", "v12", false},
+	} {
+		got, err := s.IsTagImmutable(ctx, tc.repo, tc.tag)
+		if err != nil || got != tc.want {
+			t.Fatalf("IsTagImmutable(%q,%q)=%t,%v want %t", tc.repo, tc.tag, got, err, tc.want)
+		}
+	}
+	rule.TagGlob = "stable"
+	if err := s.UpdateTagImmutabilityRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	if immutable, _ := s.IsTagImmutable(ctx, "release/api", "v12"); immutable {
+		t.Fatal("updated rule still matched old glob")
+	}
+	if err := s.DeleteTagImmutabilityRule(ctx, rule.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := s.ListTagImmutabilityRules(ctx); err != nil || len(rules) != 0 {
+		t.Fatalf("rules after delete=%v,%v", rules, err)
+	}
+	if err := ValidateTagGlob("["); err == nil {
+		t.Fatal("invalid glob accepted")
+	}
+}
+
+func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
+	s := testStore(t)
+	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan"} {
+		rows, err := s.query(context.Background(), `PRAGMA table_info(`+table+`)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns := map[string]bool{}
+		for rows.Next() {
+			var cid int
+			var name, typ string
+			var notNull int
+			var defaultValue any
+			var primaryKey int
+			if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultValue, &primaryKey); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			if (name == "created_at" || name == "updated_at") && notNull == 1 {
+				columns[name] = true
+			}
+		}
+		rows.Close()
+		if !columns["created_at"] || !columns["updated_at"] {
+			t.Fatalf("%s missing NOT NULL timestamps: %v", table, columns)
+		}
+	}
+}
+
 func TestRebind(t *testing.T) {
 	s := &Store{dialect: Postgres}
 	got := s.rebind(`INSERT INTO t (a, b) VALUES (?, ?) ON CONFLICT DO UPDATE SET a = ?`)

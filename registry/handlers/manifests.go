@@ -12,6 +12,7 @@ import (
 
 	"github.com/distribution/distribution/v3"
 	"github.com/distribution/distribution/v3/internal/dcontext"
+	"github.com/distribution/distribution/v3/internal/registryevents"
 	"github.com/distribution/distribution/v3/manifest/manifestlist"
 	"github.com/distribution/distribution/v3/manifest/ocischema"
 	"github.com/distribution/distribution/v3/manifest/schema2"
@@ -246,6 +247,26 @@ func (imh *manifestHandler) PutManifest(w http.ResponseWriter, r *http.Request) 
 		imh.Errors = append(imh.Errors, err)
 		return
 	}
+	if imh.Tag != "" {
+		if _, err := imh.Repository.Tags(imh).Get(imh, imh.Tag); err == nil {
+			immutable, policyErr := tagImmutable(imh, imh.Repository.Named().Name(), imh.Tag)
+			if policyErr != nil {
+				imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("tag policy unavailable"))
+				return
+			}
+			if immutable {
+				imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("immutable tag cannot be overwritten"))
+				return
+			}
+		} else {
+			switch err.(type) {
+			case distribution.ErrTagUnknown, driver.PathNotFoundError:
+			default:
+				imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("unable to determine existing tag state"))
+				return
+			}
+		}
+	}
 
 	var jsonBuf bytes.Buffer
 	if err := copyFullPayload(imh, w, r, &jsonBuf, maxManifestBodySize, "image manifest PUT"); err != nil {
@@ -359,6 +380,7 @@ func (imh *manifestHandler) PutManifest(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Location", location)
 	w.Header().Set("Docker-Content-Digest", imh.Digest.String())
 	w.WriteHeader(http.StatusCreated)
+	registryevents.Emit(registryevents.Event{Type: "push", Repository: imh.Repository.Named().Name(), Reference: imh.Tag, Digest: imh.Digest.String()})
 
 	dcontext.GetLogger(imh).Debug("Succeeded in putting manifest!")
 }
@@ -444,6 +466,15 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 
 	if imh.Tag != "" {
 		dcontext.GetLogger(imh).Debug("DeleteImageTag")
+		immutable, policyErr := tagImmutable(imh, imh.Repository.Named().Name(), imh.Tag)
+		if policyErr != nil {
+			imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("tag policy unavailable"))
+			return
+		}
+		if immutable {
+			imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("immutable tag cannot be deleted"))
+			return
+		}
 		tagService := imh.Repository.Tags(imh.Context)
 		if err := tagService.Untag(imh.Context, imh.Tag); err != nil {
 			if errors.Is(err, distribution.ErrUnsupported) {
@@ -459,7 +490,26 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
+		registryevents.Emit(registryevents.Event{Type: "delete", Repository: imh.Repository.Named().Name(), Reference: imh.Tag})
 		return
+	}
+
+	tagService := imh.Repository.Tags(imh)
+	referencedTags, err := tagService.Lookup(imh, v1.Descriptor{Digest: imh.Digest})
+	if err != nil {
+		imh.Errors = append(imh.Errors, err)
+		return
+	}
+	for _, tag := range referencedTags {
+		immutable, policyErr := tagImmutable(imh, imh.Repository.Named().Name(), tag)
+		if policyErr != nil {
+			imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("tag policy unavailable"))
+			return
+		}
+		if immutable {
+			imh.Errors = append(imh.Errors, errcode.ErrorCodeDenied.WithMessage("manifest is referenced by immutable tag "+tag))
+			return
+		}
 	}
 
 	manifests, err := imh.Repository.Manifests(imh)
@@ -487,13 +537,6 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	tagService := imh.Repository.Tags(imh)
-	referencedTags, err := tagService.Lookup(imh, v1.Descriptor{Digest: imh.Digest})
-	if err != nil {
-		imh.Errors = append(imh.Errors, err)
-		return
-	}
-
 	var (
 		errs []error
 		mu   sync.Mutex
@@ -515,4 +558,5 @@ func (imh *manifestHandler) DeleteManifest(w http.ResponseWriter, r *http.Reques
 	imh.Errors = errs
 
 	w.WriteHeader(http.StatusAccepted)
+	registryevents.Emit(registryevents.Event{Type: "delete", Repository: imh.Repository.Named().Name(), Digest: imh.Digest.String()})
 }

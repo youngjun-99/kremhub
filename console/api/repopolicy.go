@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/distribution/distribution/v3/internal/registryevents"
 	"github.com/sirupsen/logrus"
 )
 
@@ -191,6 +192,7 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 			continue
 		}
 		deleted++
+		registryevents.Emit(registryevents.Event{Type: "retention", Repository: repo, Digest: img.digest, Detail: "deleted"})
 		remaining--
 		logrus.Infof("dotgan: retention removed %s@%s (tags %v, limit %d)", repo, img.digest[:19], img.tags, limit)
 	}

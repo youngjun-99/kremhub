@@ -1405,6 +1405,51 @@ func TestManifestAPI_DeleteTag(t *testing.T) {
 	checkResponse(t, msg, resp, http.StatusOK)
 }
 
+func TestManifestAPI_ImmutableTagRejectsOverwriteAndDeletion(t *testing.T) {
+	env := newTestEnv(t, true)
+	defer env.Shutdown()
+	imageName, err := reference.WithName("protected/image")
+	checkErr(t, err, "building image name")
+	tag := "v1"
+	dgst := createRepository(env, t, imageName.Name(), tag)
+	RegisterTagPolicyChecker(func(context.Context, string, string) (bool, error) { return true, nil })
+	defer RegisterTagPolicyChecker(nil)
+
+	tagRef, _ := reference.WithTag(imageName, tag)
+	tagURL, err := env.builder.BuildManifestURL(tagRef)
+	checkErr(t, err, "building tag URL")
+	get, err := http.Get(tagURL)
+	checkErr(t, err, "getting existing manifest")
+	payload, err := io.ReadAll(get.Body)
+	get.Body.Close()
+	checkErr(t, err, "reading existing manifest")
+	req, err := http.NewRequest(http.MethodPut, tagURL, bytes.NewReader(payload))
+	checkErr(t, err, "building overwrite request")
+	req.Header.Set("Content-Type", schema2.MediaTypeManifest)
+	resp, err := http.DefaultClient.Do(req)
+	checkErr(t, err, "overwriting immutable tag")
+	checkResponse(t, "overwriting immutable tag", resp, http.StatusForbidden)
+	resp.Body.Close()
+
+	resp, err = httpDelete(tagURL)
+	checkErr(t, err, "deleting immutable tag")
+	checkResponse(t, "deleting immutable tag", resp, http.StatusForbidden)
+	resp.Body.Close()
+
+	digestRef, _ := reference.WithDigest(imageName, dgst)
+	digestURL, err := env.builder.BuildManifestURL(digestRef)
+	checkErr(t, err, "building digest URL")
+	resp, err = httpDelete(digestURL)
+	checkErr(t, err, "deleting immutable manifest")
+	checkResponse(t, "deleting immutable manifest", resp, http.StatusForbidden)
+	resp.Body.Close()
+
+	resp, err = http.Get(digestURL)
+	checkErr(t, err, "pulling immutable manifest by digest")
+	checkResponse(t, "pulling immutable manifest by digest", resp, http.StatusOK)
+	resp.Body.Close()
+}
+
 func TestManifestAPI_DeleteTag_Unknown(t *testing.T) {
 	env := newTestEnv(t, true)
 	defer env.Shutdown()
