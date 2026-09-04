@@ -39,9 +39,18 @@ export interface Secret {
   description: string;
   canPull: boolean;
   canPush: boolean;
+  pushScope: PushScope;
+  pushRepositories: string[];
   disabled: boolean;
   lastUsedAt: string | null;
   createdAt: string;
+}
+
+export type PushScope = "none" | "all" | "selected";
+
+export interface SecretPushAccessInput {
+  pushScope: PushScope;
+  pushRepositories: string[];
 }
 
 export interface Session {
@@ -100,9 +109,11 @@ export const api = {
   me: () => req<{ user: User }>("GET", "/api/auth/me"),
 
   listSecrets: () => req<{ secrets: Secret[] }>("GET", "/api/secrets"),
-  createSecret: (input: { username: string; description: string; canPush: boolean }) =>
+  createSecret: (
+    input: { username: string; description: string } & SecretPushAccessInput,
+  ) =>
     req<{ secret: Secret; plaintext: string }>("POST", "/api/secrets", input),
-  updateSecret: (id: string, input: { canPush: boolean }) =>
+  updateSecret: (id: string, input: SecretPushAccessInput) =>
     req<{ secret: Secret }>("PATCH", `/api/secrets/${id}`, input),
   rotateSecret: (id: string) =>
     req<{ secret: Secret; plaintext: string }>("POST", `/api/secrets/${id}/rotate`),
