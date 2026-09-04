@@ -56,8 +56,8 @@ sequenceDiagram
     OP->>R: POST /api/auth/login (operator id/pw)
     R->>DB: verify console_user → INSERT console_session
     R-->>OP: Set-Cookie: JWT(sid)
-    OP->>R: POST /api/secrets {username: github-action, canPush: true}
-    R->>DB: INSERT registry_credential (bcrypt)
+    OP->>R: POST /api/secrets {username, pushScope: selected, pushRepositories: [org/app]}
+    R->>DB: INSERT credential + exact repository grants (bcrypt)
     R-->>OP: plaintext secret (shown once)
 
     GH->>R: docker login / push (Basic github-action:secret)
@@ -75,9 +75,12 @@ sequenceDiagram
 - Registry auth is a custom `AccessController` (`registry/auth/dotgan`) registered in place
   of htpasswd. Creating/deleting/rotating a secret takes effect **immediately, without a
   restart** — the console flushes the in-process verify cache directly.
-- Every secret can pull; `push` is the optional grant, editable per secret from the
-  console (applies immediately — the verify cache is flushed). (The `scope` column is
-  reserved for per-repo scoping.)
+- Every secret can pull. Push/delete uses an explicit per-secret mode: `none`, `all`, or
+  `selected`. `selected` grants only exact repository names such as `org/team/image` — no
+  wildcard or prefix matching. A repository may be granted before its first image exists.
+  Changes apply immediately because the console flushes the verify cache. Legacy API clients
+  may still send `canPush`; `true` maps to `all` and `false` to `none`. Rotating a secret
+  changes only its password and preserves this scope.
 - Console sessions: the JWT (HS256) carries only a session id; the `console_session` row is
   the source of truth. 30-minute sliding idle expiry by default — activity keeps the session alive (30-day absolute cap), adjustable in the console settings page. Changing your password
   revokes every other session. The JWT secret is generated on first boot and persisted in
@@ -154,8 +157,10 @@ auth:
 
 ## GitHub Actions
 
-Console → secrets tab → issue a `github-action` account with `pull+push`, put the revealed
-secret into the repo secret `REGISTRY_PASS`. The workflow is a plain docker login:
+Console → secrets tab → issue a `github-action` account with `pushScope: selected` and the
+repository this workflow publishes (for example `whatno/bael-gateway`), then put the revealed
+secret into the repo secret `REGISTRY_PASS`. The repository name can be configured before the
+first push. The workflow is a plain docker login:
 
 ```yaml
 - run: echo "${{ secrets.REGISTRY_PASS }}" | \
@@ -163,6 +168,19 @@ secret into the repo secret `REGISTRY_PASS`. The workflow is a plain docker logi
 ```
 
 Issue separate `pull`-only accounts for deploy hosts — push/delete attempts get 401.
+
+The API accepts the same explicit scope on create and update:
+
+```json
+POST /api/secrets
+{"username":"github-action","pushScope":"selected","pushRepositories":["whatno/bael-gateway"]}
+
+PATCH /api/secrets/{id}
+{"pushScope":"all","pushRepositories":[]}
+```
+
+For `none` and `all`, `pushRepositories` must be empty. For `selected`, it must contain at
+least one exact repository name. Duplicate names are normalized away.
 
 ## Migrating from htpasswd
 
@@ -207,7 +225,8 @@ registry/auth/dotgan/
 go test ./console/... ./registry/auth/dotgan/
 ```
 
-- auth: pull-only push denial, disabled accounts, cache hit/invalidation, system credential
+- auth: `none`/`all`/exact selected-repository push decisions, disabled accounts,
+  cache invalidation, cross-repository mounts, system credential
 - store: sqlite migrations/CRUD/session lifecycle (postgres is covered by the same portable
   SQL plus a rebind test)
 - session: expiry, revocation, other-session invalidation on password change, JWT secret
@@ -267,8 +286,8 @@ sequenceDiagram
     OP->>R: POST /api/auth/login (operator id/pw)
     R->>DB: console_user 검증 → console_session INSERT
     R-->>OP: Set-Cookie: JWT(sid)
-    OP->>R: POST /api/secrets {username: github-action, canPush: true}
-    R->>DB: registry_credential INSERT (bcrypt)
+    OP->>R: POST /api/secrets {username, pushScope: selected, pushRepositories: [org/app]}
+    R->>DB: credential + 정확한 repository 권한 INSERT (bcrypt)
     R-->>OP: plaintext secret (이때 한 번만)
 
     GH->>R: docker login / push (Basic github-action:secret)
@@ -286,8 +305,12 @@ sequenceDiagram
 - registry 인증은 커스텀 `AccessController`(`registry/auth/dotgan`)가 처리한다.
   htpasswd 자리에 등록되며, 계정 생성/삭제/rotate가 **재시작 없이 즉시 반영**된다
   (콘솔이 같은 프로세스의 검증 캐시를 직접 비운다).
-- 모든 시크릿은 pull 가능하고, `push`만 선택 권한이다. push 권한은 콘솔에서 시크릿별로
-  켜고 끌 수 있으며 **즉시 반영**된다(검증 캐시 플러시). (`scope` 컬럼은 repo별 확장용 자리)
+- 모든 시크릿은 pull 가능하다. Push/delete 권한은 시크릿별로 `none`, `all`, `selected`
+  중 하나이며, `selected`는 `org/team/image`처럼 지정한 repository 이름과 정확히 일치할
+  때만 허용한다. 와일드카드나 접두사 매칭은 없다. 아직 이미지가 한 번도 push되지 않은
+  미래 repository 이름도 미리 등록할 수 있다. 변경은 검증 캐시를 비워 **즉시 반영**된다.
+  기존 API의 `canPush`도 호환하며 `true`는 `all`, `false`는 `none`으로 해석한다. Secret
+  rotate는 비밀번호만 바꾸고 repository 권한은 그대로 유지한다.
 - 콘솔 세션: JWT(HS256)는 세션 id만 담고, 진실은 `console_session` 행.
   유휴 30분 슬라이딩(기본값) — 활동 중이면 계속 연장 (절대 상한 30일). 콘솔 설정 페이지에서 조정 가능. 비밀번호 변경 시 본인 외 세션 전부 폐기.
   JWT 시크릿은 미설정 시 최초 기동에 생성해 DB(`console_setting`)에 보관 — 재시작에도 세션 유지.
@@ -362,8 +385,10 @@ auth:
 
 ## GitHub Actions 연동
 
-콘솔 → secrets 탭 → `github-action` 계정을 `pull+push`로 발급하고,
-노출된 secret을 레포 시크릿 `REGISTRY_PASS`에 넣는다. 워크플로는 평범한 docker login:
+콘솔 → secrets 탭 → `github-action` 계정을 `selected` 모드로 발급하고 이 워크플로가
+업로드할 repository(예: `whatno/bael-gateway`)만 지정한다. repository는 첫 push 전에도
+미리 등록할 수 있다. 노출된 secret을 레포 시크릿 `REGISTRY_PASS`에 넣는다. 워크플로는
+평범한 docker login:
 
 ```yaml
 - run: echo "${{ secrets.REGISTRY_PASS }}" | \
@@ -373,6 +398,19 @@ auth:
 기존 `bael-gateway` CI(`REGISTRY_HOST`/`REGISTRY_USER`/`REGISTRY_PASS`)는 수정 없이 호환된다.
 
 배포 서버에는 `pull` 전용 계정을 따로 발급한다 — push/delete 시도는 401.
+
+생성·수정 API도 같은 명시적 권한 형식을 사용한다:
+
+```json
+POST /api/secrets
+{"username":"github-action","pushScope":"selected","pushRepositories":["whatno/bael-gateway"]}
+
+PATCH /api/secrets/{id}
+{"pushScope":"all","pushRepositories":[]}
+```
+
+`none`과 `all`에서는 `pushRepositories`가 비어 있어야 한다. `selected`에서는 정확한
+repository 이름이 하나 이상 필요하며 중복 이름은 정규화 과정에서 제거된다.
 
 ## htpasswd에서 마이그레이션
 
@@ -417,7 +455,8 @@ registry/auth/dotgan/
 go test ./console/... ./registry/auth/dotgan/
 ```
 
-- auth: pull-only push 거부, 비활성 계정 거부, 캐시 히트/무효화, 시스템 credential
+- auth: `none`/`all`/선택 repository 정확 일치 push 판정, 비활성 계정 거부,
+  캐시 무효화, repository 간 blob mount, 시스템 credential
 - store: sqlite 마이그레이션·CRUD·세션 라이프사이클 (postgres는 동일한 포터블 SQL + rebind 테스트로 커버)
 - session: 만료·폐기·비밀번호 변경 시 타 세션 무효화, JWT 시크릿 재기동 유지
 
