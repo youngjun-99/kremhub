@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/distribution/distribution/v3/internal/repositoryname"
 	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
 )
 
@@ -271,12 +272,9 @@ func (c *registryClient) deleteManifest(repo, tag string) error {
 
 // --- HTTP handlers ---
 
-// repoNamePattern is the distribution repository name grammar (conservative).
-var repoNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*)*$`)
-
 func repoParam(w http.ResponseWriter, r *http.Request) (string, bool) {
-	repo := r.URL.Query().Get("repository")
-	if !repoNamePattern.MatchString(repo) {
+	repo, err := repositoryname.Normalize(r.URL.Query().Get("repository"))
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid repository name")
 		return "", false
 	}

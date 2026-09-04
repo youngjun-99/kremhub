@@ -40,11 +40,25 @@ func init() {
 	}
 }
 
-// perm is a credential's effective registry permissions. pull and push are
-// independent: a secret can be pull-only, push-only, or both.
+// perm is a credential's effective registry permissions. Pull is universal
+// after authentication. Push/delete may be denied, universal, or limited to
+// an exact repository allowlist.
 type perm struct {
-	pull bool
-	push bool
+	pull             bool
+	pushScope        store.PushScope
+	pushRepositories map[string]struct{}
+}
+
+func (p perm) canPush(repository string) bool {
+	switch p.pushScope {
+	case store.PushScopeAll:
+		return true
+	case store.PushScopeSelected:
+		_, allowed := p.pushRepositories[repository]
+		return allowed
+	default:
+		return false
+	}
 }
 
 type accessController struct {
@@ -93,18 +107,19 @@ func (ac *accessController) Authorized(req *http.Request, accessRecords ...auth.
 		return nil, &challenge{realm: ac.realm, err: err}
 	}
 
-	// Authorization: pull and push are independent grants. Note that push
-	// implies pull on repositories — docker push itself needs pull access
-	// mid-flow (layer HEADs, cross-repo mounts), same as Harbor/GitLab.
+	// Authorization: pull is universal for every valid credential. Push and
+	// delete are checked against the target repository's exact canonical name.
+	// Docker push needs pull access mid-flow (layer HEADs and cross-repo mounts),
+	// so repository pull remains allowed even for a selected push credential.
 	// Catalog listing stays pull-only. Insufficient access surfaces as a 401
 	// challenge (the AccessController contract has no 403 pathway).
 	for _, access := range accessRecords {
 		var allowed bool
 		switch {
 		case access.Type == "repository" && access.Action == "pull":
-			allowed = p.pull || p.push
+			allowed = p.pull
 		case access.Type == "repository": // push, delete
-			allowed = p.push
+			allowed = p.canPush(access.Name)
 		case access.Type == "registry": // catalog listing
 			allowed = p.pull
 		default:
@@ -195,7 +210,14 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		return perm{}, auth.ErrAuthenticationFailure
 	}
 
-	p := perm{pull: cred.CanPull, push: cred.CanPush}
+	p := perm{
+		pull:             cred.CanPull,
+		pushScope:        cred.PushScope,
+		pushRepositories: make(map[string]struct{}, len(cred.PushRepositories)),
+	}
+	for _, repository := range cred.PushRepositories {
+		p.pushRepositories[repository] = struct{}{}
+	}
 	ac.cache.put(username, password, p)
 
 	// Record usage off the request path.

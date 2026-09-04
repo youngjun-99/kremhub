@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/repositoryname"
 	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
 )
 
@@ -18,27 +20,69 @@ import (
 var usernamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`)
 
 type secretView struct {
-	ID          string     `json:"id"`
-	Username    string     `json:"username"`
-	Description string     `json:"description"`
-	CanPull     bool       `json:"canPull"`
-	CanPush     bool       `json:"canPush"`
-	Disabled    bool       `json:"disabled"`
-	LastUsedAt  *time.Time `json:"lastUsedAt"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	ID               string          `json:"id"`
+	Username         string          `json:"username"`
+	Description      string          `json:"description"`
+	CanPull          bool            `json:"canPull"`
+	CanPush          bool            `json:"canPush"`
+	PushScope        store.PushScope `json:"pushScope"`
+	PushRepositories []string        `json:"pushRepositories"`
+	Disabled         bool            `json:"disabled"`
+	LastUsedAt       *time.Time      `json:"lastUsedAt"`
+	CreatedAt        time.Time       `json:"createdAt"`
 }
 
 func toSecretView(c *store.RegistryCredential) secretView {
 	return secretView{
-		ID:          c.ID,
-		Username:    c.Username,
-		Description: c.Description,
-		CanPull:     c.CanPull,
-		CanPush:     c.CanPush,
-		Disabled:    c.Disabled(),
-		LastUsedAt:  c.LastUsedAt,
-		CreatedAt:   c.CreatedAt,
+		ID:               c.ID,
+		Username:         c.Username,
+		Description:      c.Description,
+		CanPull:          c.CanPull,
+		CanPush:          c.CanPush,
+		PushScope:        c.PushScope,
+		PushRepositories: c.PushRepositories,
+		Disabled:         c.Disabled(),
+		LastUsedAt:       c.LastUsedAt,
+		CreatedAt:        c.CreatedAt,
 	}
+}
+
+type secretAccessRequest struct {
+	// CanPush is accepted for backward compatibility. New clients should send
+	// pushScope and pushRepositories instead.
+	CanPush          *bool            `json:"canPush"`
+	PushScope        *store.PushScope `json:"pushScope"`
+	PushRepositories []string         `json:"pushRepositories"`
+}
+
+func (r secretAccessRequest) resolve(defaultScope store.PushScope) (store.PushScope, []string, error) {
+	scope := defaultScope
+	if r.PushScope != nil {
+		scope = *r.PushScope
+	} else if r.CanPush != nil {
+		if *r.CanPush {
+			scope = store.PushScopeAll
+		} else {
+			scope = store.PushScopeNone
+		}
+	}
+	if !scope.Valid() {
+		return "", nil, fmt.Errorf("pushScope must be one of none, all, selected")
+	}
+	if r.CanPush != nil && r.PushScope != nil && *r.CanPush != (scope != store.PushScopeNone) {
+		return "", nil, fmt.Errorf("canPush conflicts with pushScope")
+	}
+	repositories, err := repositoryname.NormalizeList(r.PushRepositories)
+	if err != nil {
+		return "", nil, err
+	}
+	if scope == store.PushScopeSelected && len(repositories) == 0 {
+		return "", nil, fmt.Errorf("pushRepositories is required when pushScope is selected")
+	}
+	if scope != store.PushScopeSelected && len(repositories) != 0 {
+		return "", nil, fmt.Errorf("pushRepositories is only allowed when pushScope is selected")
+	}
+	return scope, repositories, nil
 }
 
 // generateSecret returns 32 random bytes as base64url — safe to paste into
@@ -68,8 +112,8 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username    string `json:"username"`
 		Description string `json:"description"`
-		CanPull     bool   `json:"canPull"`
-		CanPush     bool   `json:"canPush"`
+		CanPull     bool   `json:"canPull"` // accepted but pull is always granted
+		secretAccessRequest
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -80,6 +124,11 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := h.store.GetCredentialByUsername(r.Context(), req.Username); err == nil {
 		writeError(w, http.StatusConflict, "username already exists")
+		return
+	}
+	pushScope, pushRepositories, err := req.secretAccessRequest.resolve(store.PushScopeNone)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -95,11 +144,13 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cred := &store.RegistryCredential{
-		Username:     req.Username,
-		Description:  req.Description,
-		PasswordHash: string(hash),
-		CanPull:      true, // pull is always granted; push is the optional permission
-		CanPush:      req.CanPush,
+		Username:         req.Username,
+		Description:      req.Description,
+		PasswordHash:     string(hash),
+		CanPull:          true, // pull is always granted; push is the optional permission
+		CanPush:          pushScope != store.PushScopeNone,
+		PushScope:        pushScope,
+		PushRepositories: pushRepositories,
 	}
 	if err := h.store.CreateCredential(r.Context(), cred); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -166,12 +217,10 @@ func (h *Handler) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleUpdateSecret edits a credential's permissions. Pull is always
-// granted; only the push grant is toggled.
+// handleUpdateSecret atomically replaces a credential's push scope. Pull is
+// always granted.
 func (h *Handler) handleUpdateSecret(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		CanPush bool `json:"canPush"`
-	}
+	var req secretAccessRequest
 	if !readJSON(w, r, &req) {
 		return
 	}
@@ -184,7 +233,16 @@ func (h *Handler) handleUpdateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "system credential")
 		return
 	}
-	if err := h.store.UpdateCredentialAccess(r.Context(), cred.ID, req.CanPush); err != nil {
+	if req.PushScope == nil && req.CanPush == nil {
+		writeError(w, http.StatusBadRequest, "pushScope is required")
+		return
+	}
+	pushScope, pushRepositories, err := req.resolve(cred.PushScope)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.store.UpdateCredentialPushAccess(r.Context(), cred.ID, pushScope, pushRepositories); err != nil {
 		writeStoreError(w, err)
 		return
 	}

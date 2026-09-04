@@ -42,6 +42,21 @@ func addCredential(t *testing.T, s *store.Store, username, password string, canP
 	return cred
 }
 
+func addScopedCredential(t *testing.T, s *store.Store, username, password string, scope store.PushScope, repositories ...string) *store.RegistryCredential {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := &store.RegistryCredential{
+		Username: username, PasswordHash: string(hash), PushScope: scope, PushRepositories: repositories,
+	}
+	if err := s.CreateCredential(context.Background(), cred); err != nil {
+		t.Fatal(err)
+	}
+	return cred
+}
+
 func request(username, password string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/v2/", nil)
 	if username != "" {
@@ -56,6 +71,10 @@ func pullAccess(repo string) auth.Access {
 
 func pushAccess(repo string) auth.Access {
 	return auth.Access{Resource: auth.Resource{Type: "repository", Name: repo}, Action: "push"}
+}
+
+func deleteAccess(repo string) auth.Access {
+	return auth.Access{Resource: auth.Resource{Type: "repository", Name: repo}, Action: "delete"}
 }
 
 func TestNoCredentialsChallenges(t *testing.T) {
@@ -113,6 +132,39 @@ func TestPushAccountGetsGrant(t *testing.T) {
 	}
 }
 
+func TestSelectedPushScopeUsesExactRepositoryName(t *testing.T) {
+	ac, s := testController(t)
+	addScopedCredential(t, s, "ci", "pw", store.PushScopeSelected, "org/team/image")
+
+	for _, access := range []auth.Access{pushAccess("org/team/image"), deleteAccess("org/team/image")} {
+		if _, err := ac.Authorized(request("ci", "pw"), access); err != nil {
+			t.Fatalf("selected repository denied for %s: %v", access.Action, err)
+		}
+	}
+	for _, repository := range []string{"org/team", "org/team/image/sub", "other/org/team/image"} {
+		if _, err := ac.Authorized(request("ci", "pw"), pushAccess(repository)); err == nil {
+			t.Fatalf("unselected repository %q authorized", repository)
+		}
+	}
+	if _, err := ac.Authorized(request("ci", "pw"), pullAccess("unselected/nested/image")); err != nil {
+		t.Fatalf("pull should remain universal: %v", err)
+	}
+}
+
+func TestSelectedPushScopeCrossRepositoryMountChecksTarget(t *testing.T) {
+	ac, s := testController(t)
+	addScopedCredential(t, s, "ci", "pw", store.PushScopeSelected, "target/image")
+
+	// A blob mount records push on the target and pull on the source. Pull is
+	// universal, but the target must be in the exact selected allowlist.
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("target/image"), pullAccess("source/image")); err != nil {
+		t.Fatalf("mount into selected target denied: %v", err)
+	}
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("source/image"), pullAccess("target/image")); err == nil {
+		t.Fatal("mount into unselected target authorized")
+	}
+}
+
 func TestDisabledCredentialDenied(t *testing.T) {
 	ac, s := testController(t)
 	cred := addCredential(t, s, "old", "pw", true, true)
@@ -151,6 +203,29 @@ func TestCacheHitAndInvalidate(t *testing.T) {
 	}
 }
 
+func TestPushScopeCacheInvalidation(t *testing.T) {
+	ac, s := testController(t)
+	cred := addScopedCredential(t, s, "ci", "pw", store.PushScopeAll)
+
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("old/repo")); err != nil {
+		t.Fatalf("initial all scope denied: %v", err)
+	}
+	if err := s.UpdateCredentialPushAccess(context.Background(), cred.ID, store.PushScopeSelected, []string{"new/repo"}); err != nil {
+		t.Fatal(err)
+	}
+	// Cached permissions remain until the console invalidates the credential.
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("old/repo")); err != nil {
+		t.Fatalf("cached all scope should still pass: %v", err)
+	}
+	Invalidate("ci")
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("old/repo")); err == nil {
+		t.Fatal("old repository authorized after cache invalidation")
+	}
+	if _, err := ac.Authorized(request("ci", "pw"), pushAccess("new/repo")); err != nil {
+		t.Fatalf("selected repository denied after cache invalidation: %v", err)
+	}
+}
+
 func TestSystemCredential(t *testing.T) {
 	ac, _ := testController(t)
 	u, p := SystemCredential()
@@ -164,17 +239,17 @@ func TestSystemCredential(t *testing.T) {
 	}
 }
 
-func TestPushOnlyAccount(t *testing.T) {
+func TestPullIsAlwaysGranted(t *testing.T) {
 	ac, s := testController(t)
 	addCredential(t, s, "pusher", "pw", false, true)
 
-	// docker push requests pull+push together — push implies repo pull.
+	// CreateCredential normalizes every secret to pull-enabled.
 	if _, err := ac.Authorized(request("pusher", "pw"), pullAccess("a"), pushAccess("a")); err != nil {
 		t.Fatalf("push denied for push-only account: %v", err)
 	}
-	// catalog listing still requires the pull grant
+	// Catalog listing is pull access and is therefore also granted.
 	if _, err := ac.Authorized(request("pusher", "pw"),
-		auth.Access{Resource: auth.Resource{Type: "registry", Name: "catalog"}, Action: "*"}); err == nil {
-		t.Fatal("catalog authorized for push-only account")
+		auth.Access{Resource: auth.Resource{Type: "registry", Name: "catalog"}, Action: "*"}); err != nil {
+		t.Fatalf("catalog denied: %v", err)
 	}
 }

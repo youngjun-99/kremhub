@@ -2,8 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -43,7 +47,8 @@ func TestCredentialLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)
 
-	cred := &RegistryCredential{Username: "github-action", Description: "ci", PasswordHash: "h1", CanPush: true}
+	cred := &RegistryCredential{Username: "github-action", Description: "ci", PasswordHash: "h1", PushScope: PushScopeSelected,
+		PushRepositories: []string{"org/team/image", "org/team/image", "another/image"}}
 	if err := s.CreateCredential(ctx, cred); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -55,7 +60,8 @@ func TestCredentialLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get by username: %v", err)
 	}
-	if !got.CanPush || got.Disabled() || got.PasswordHash != "h1" {
+	if !got.CanPush || got.PushScope != PushScopeSelected || got.Disabled() || got.PasswordHash != "h1" ||
+		!reflect.DeepEqual(got.PushRepositories, []string{"another/image", "org/team/image"}) {
 		t.Fatalf("roundtrip mismatch: %+v", got)
 	}
 
@@ -87,8 +93,22 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatalf("touch: %v", err)
 	}
 	got, _ = s.GetCredential(ctx, cred.ID)
-	if got.PasswordHash != "h2" || got.LastUsedAt == nil {
+	if got.PasswordHash != "h2" || got.LastUsedAt == nil || got.PushScope != PushScopeSelected {
 		t.Fatalf("rotate/touch not persisted: %+v", got)
+	}
+
+	if err := s.UpdateCredentialPushAccess(ctx, cred.ID, PushScopeAll, nil); err != nil {
+		t.Fatalf("update push scope: %v", err)
+	}
+	got, _ = s.GetCredential(ctx, cred.ID)
+	if got.PushScope != PushScopeAll || len(got.PushRepositories) != 0 {
+		t.Fatalf("push scope update mismatch: %+v", got)
+	}
+	if err := s.UpdateCredentialPushAccess(ctx, cred.ID, PushScopeSelected, nil); err == nil {
+		t.Fatal("empty selected scope accepted")
+	}
+	if err := s.UpdateCredentialPushAccess(ctx, cred.ID, PushScopeNone, []string{"repo"}); err == nil {
+		t.Fatal("repository list accepted for none scope")
 	}
 
 	if err := s.DeleteCredential(ctx, cred.ID); err != nil {
@@ -96,6 +116,109 @@ func TestCredentialLifecycle(t *testing.T) {
 	}
 	if _, err := s.GetCredential(ctx, cred.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound after delete, got %v", err)
+	}
+}
+
+func TestDeleteCredentialCascadesPushRepositories(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	cred := &RegistryCredential{Username: "ci", PasswordHash: "h", PushScope: PushScopeSelected,
+		PushRepositories: []string{"org/team/image"}}
+	if err := s.CreateCredential(ctx, cred); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteCredential(ctx, cred.ID); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.queryRow(ctx, `SELECT COUNT(*) FROM credential_push_repository WHERE credential_id = ?`, cred.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("push repository rows after credential delete = %d", count)
+	}
+}
+
+func TestCredentialPushScopeMigrationPreservesLegacyCanPush(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	statements := []string{
+		`CREATE TABLE schema_migration (version TEXT PRIMARY KEY, created_at TIMESTAMP WITH TIME ZONE NOT NULL, updated_at TIMESTAMP WITH TIME ZONE NOT NULL)`,
+		`CREATE TABLE registry_credential (
+			id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL,
+			can_push BOOLEAN NOT NULL DEFAULT FALSE, scope TEXT NOT NULL DEFAULT '*', is_system BOOLEAN NOT NULL DEFAULT FALSE,
+			disabled_at TIMESTAMP WITH TIME ZONE, last_used_at TIMESTAMP WITH TIME ZONE,
+			created_at TIMESTAMP WITH TIME ZONE NOT NULL, updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+			can_pull BOOLEAN NOT NULL DEFAULT TRUE)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, migration := range []string{"0001_init.sql", "0002_audit_log.sql", "0003_can_pull.sql", "0004_pull_always.sql", "0005_repo_policy.sql"} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migration VALUES (?, ?, ?)`, migration, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []struct {
+		id, username string
+		canPush      bool
+	}{{"push", "push", true}, {"pull", "pull", false}} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO registry_credential
+			(id, username, password_hash, can_push, can_pull, created_at, updated_at) VALUES (?, ?, 'h', ?, TRUE, ?, ?)`,
+			row.id, row.username, row.canPush, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(ctx, SQLite, path)
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	defer s.Close()
+	push, err := s.GetCredentialByUsername(ctx, "push")
+	if err != nil || push.PushScope != PushScopeAll {
+		t.Fatalf("legacy can_push=true migrated to %+v, %v", push, err)
+	}
+	pull, err := s.GetCredentialByUsername(ctx, "pull")
+	if err != nil || pull.PushScope != PushScopeNone {
+		t.Fatalf("legacy can_push=false migrated to %+v, %v", pull, err)
+	}
+}
+
+func TestPostgresCredentialPushScope(t *testing.T) {
+	dsn := os.Getenv("DOTGAN_TEST_POSTGRES_URL")
+	if dsn == "" {
+		t.Skip("DOTGAN_TEST_POSTGRES_URL is not set")
+	}
+	ctx := context.Background()
+	s, err := Open(ctx, Postgres, dsn)
+	if err != nil {
+		t.Fatalf("open postgres store: %v", err)
+	}
+	defer s.Close()
+	cred := &RegistryCredential{
+		Username:         fmt.Sprintf("postgres-ci-%d", time.Now().UnixNano()),
+		PasswordHash:     "h",
+		PushScope:        PushScopeSelected,
+		PushRepositories: []string{"org/team/image"},
+	}
+	if err := s.CreateCredential(ctx, cred); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.DeleteCredential(context.Background(), cred.ID) })
+	got, err := s.GetCredentialByUsername(ctx, cred.Username)
+	if err != nil || got.PushScope != PushScopeSelected || !reflect.DeepEqual(got.PushRepositories, []string{"org/team/image"}) {
+		t.Fatalf("postgres roundtrip = %+v, %v", got, err)
 	}
 }
 
