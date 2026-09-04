@@ -8,7 +8,15 @@ import {
   type Secret,
 } from "../api";
 import { useLang } from "../i18n";
-import { Confirm, CopyButton, EmptyState, ErrorLine, Field, Loading, Modal } from "../ui";
+import {
+  Confirm,
+  CopyButton,
+  EmptyState,
+  ErrorLine,
+  Field,
+  Loading,
+  Modal,
+} from "../ui";
 
 function normalizeRepositories(values: string[]): string[] {
   return [
@@ -25,7 +33,9 @@ function accessInput(scope: PushScope, repositories: string[], draft: string) {
   return {
     pushScope: scope,
     pushRepositories:
-      scope === "selected" ? normalizeRepositories([...repositories, draft]) : [],
+      scope === "selected"
+        ? normalizeRepositories([...repositories, draft])
+        : [],
   };
 }
 
@@ -44,19 +54,50 @@ function isFutureExpiry(value: string): boolean {
   return !value || new Date(value).getTime() > Date.now();
 }
 
-function ExpiryField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function ExpiryField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
   const { t } = useLang();
-  return <Field label={t("expiresAt")} hint={t("expiryHint")}>
-    <input className="field" type="datetime-local" value={value} min={toLocalInput(new Date(Date.now() + 60_000).toISOString())} onChange={(e) => onChange(e.target.value)} />
-  </Field>;
+  return (
+    <Field label={t("expiresAt")} hint={t("expiryHint")}>
+      <input
+        className="field"
+        type="datetime-local"
+        value={value}
+        min={toLocalInput(new Date(Date.now() + 60_000).toISOString())}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  );
 }
 
 function ExpiryState({ secret }: { secret: Secret }) {
   const { t } = useLang();
-  if (!secret.expiresAt) return <span className="badge">{t("neverExpires")}</span>;
+  if (!secret.expiresAt)
+    return <span className="badge">{t("neverExpires")}</span>;
   const expired = new Date(secret.expiresAt).getTime() <= Date.now();
-  const soon = !expired && new Date(secret.expiresAt).getTime() - Date.now() < 7 * 86400_000;
-  return <div><span className={`badge ${expired ? "badge-danger" : soon ? "badge-amber" : "badge-ok"}`}>{expired ? t("expired") : soon ? t("expiresSoon") : t("active")}</span><p className="mt-1 text-xs text-muted" title={formatDate(secret.expiresAt)}>{formatWhen(secret.expiresAt)}</p></div>;
+  const soon =
+    !expired &&
+    new Date(secret.expiresAt).getTime() - Date.now() < 7 * 86400_000;
+  return (
+    <div>
+      <span
+        className={`badge ${expired ? "badge-danger" : soon ? "badge-amber" : "badge-ok"}`}
+      >
+        {expired ? t("expired") : soon ? t("expiresSoon") : t("active")}
+      </span>
+      <p
+        className="mt-1 text-xs text-muted"
+        title={formatDate(secret.expiresAt)}
+      >
+        {formatWhen(secret.expiresAt)}
+      </p>
+    </div>
+  );
 }
 
 function PushAccessEditor({
@@ -105,7 +146,9 @@ function PushAccessEditor({
             <label
               key={option.value}
               className={`cursor-pointer rounded-lg border px-3 py-2.5 transition-colors ${
-                selected ? "border-amber bg-amber/5" : "border-line hover:border-line-hi"
+                selected
+                  ? "border-amber bg-amber/5"
+                  : "border-line hover:border-line-hi"
               }`}
             >
               <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
@@ -129,7 +172,10 @@ function PushAccessEditor({
 
       {scope === "selected" && (
         <div className="mt-3 rounded-lg border border-line bg-raised/40 p-3">
-          <label className="microlabel mb-1.5 block" htmlFor={`${idPrefix}-repository`}>
+          <label
+            className="microlabel mb-1.5 block"
+            htmlFor={`${idPrefix}-repository`}
+          >
             {t("allowedRepositories")}
           </label>
           <div className="flex gap-2">
@@ -152,11 +198,19 @@ function PushAccessEditor({
                 invalid ? ` ${idPrefix}-repository-error` : ""
               }`}
             />
-            <button type="button" className="btn" onClick={addDraft} disabled={!draft.trim()}>
+            <button
+              type="button"
+              className="btn"
+              onClick={addDraft}
+              disabled={!draft.trim()}
+            >
               {t("addRepository")}
             </button>
           </div>
-          <p id={`${idPrefix}-repository-hint`} className="mt-1 font-sans text-xs text-faint">
+          <p
+            id={`${idPrefix}-repository-hint`}
+            className="mt-1 font-sans text-xs text-faint"
+          >
             {t("repositoryNameHint")}
           </p>
           {invalid && (
@@ -169,9 +223,15 @@ function PushAccessEditor({
             </p>
           )}
           {repositories.length > 0 && (
-            <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={t("allowedRepositories")}>
+            <ul
+              className="mt-3 flex flex-wrap gap-1.5"
+              aria-label={t("allowedRepositories")}
+            >
               {repositories.map((repository) => (
-                <li key={repository} className="badge inline-flex max-w-full items-center gap-1.5">
+                <li
+                  key={repository}
+                  className="badge inline-flex max-w-full items-center gap-1.5"
+                >
                   <span className="max-w-64 truncate" title={repository}>
                     {repository}
                   </span>
@@ -179,7 +239,9 @@ function PushAccessEditor({
                     type="button"
                     className="-mr-1 rounded px-1 text-faint hover:text-danger"
                     onClick={() =>
-                      onRepositoriesChange(repositories.filter((item) => item !== repository))
+                      onRepositoriesChange(
+                        repositories.filter((item) => item !== repository),
+                      )
                     }
                     aria-label={`${t("removeRepository")}: ${repository}`}
                   >
@@ -203,7 +265,9 @@ function AccessSummary({ secret }: { secret: Secret }) {
   return (
     <div className="flex max-w-96 flex-wrap items-center gap-1.5">
       <span className="badge">pull</span>
-      <span className={`badge ${scope === "none" ? "opacity-55" : "badge-amber"}`}>
+      <span
+        className={`badge ${scope === "none" ? "opacity-55" : "badge-amber"}`}
+      >
         {scope === "none"
           ? t("pushNone")
           : scope === "all"
@@ -217,11 +281,17 @@ function AccessSummary({ secret }: { secret: Secret }) {
       )}
       {scope === "selected" &&
         repositories.map((repository) => (
-          <span key={repository} className="badge max-w-48 truncate" title={repository}>
+          <span
+            key={repository}
+            className="badge max-w-48 truncate"
+            title={repository}
+          >
             {repository}
           </span>
         ))}
-      {secret.disabled && <span className="badge badge-danger">{t("disabled")}</span>}
+      {secret.disabled && (
+        <span className="badge badge-danger">{t("disabled")}</span>
+      )}
     </div>
   );
 }
@@ -256,7 +326,9 @@ function RevealPanel({
       <Field label={t("dockerLogin")}>
         <div className="flex items-center gap-2">
           <code className="snippet grow">{`docker login <registry-host> -u ${username} -p '${plaintext}'`}</code>
-          <CopyButton text={`docker login <registry-host> -u ${username} -p '${plaintext}'`} />
+          <CopyButton
+            text={`docker login <registry-host> -u ${username} -p '${plaintext}'`}
+          />
         </div>
       </Field>
       <Field label={t("githubActions")}>
@@ -272,7 +344,13 @@ function RevealPanel({
   );
 }
 
-function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function CreateModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   const { t } = useLang();
   const [username, setUsername] = useState("");
   const [description, setDescription] = useState("");
@@ -283,7 +361,10 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [error, setError] = useState<string | null>(null);
   const [scopeInvalid, setScopeInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [issued, setIssued] = useState<{ username: string; plaintext: string } | null>(null);
+  const [issued, setIssued] = useState<{
+    username: string;
+    plaintext: string;
+  } | null>(null);
 
   if (issued) {
     return (
@@ -309,8 +390,16 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
     setBusy(true);
     setError(null);
     try {
-      const response = await api.createSecret({ username, description, expiresAt: expiryISO(expiresAt), ...access });
-      setIssued({ username: response.secret.username, plaintext: response.plaintext });
+      const response = await api.createSecret({
+        username,
+        description,
+        expiresAt: expiryISO(expiresAt),
+        ...access,
+      });
+      setIssued({
+        username: response.secret.username,
+        plaintext: response.plaintext,
+      });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
       setBusy(false);
@@ -359,7 +448,10 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           }}
           invalid={scopeInvalid}
         />
-        <button className="btn btn-primary mt-2 w-full" disabled={busy || !username || !isFutureExpiry(expiresAt)}>
+        <button
+          className="btn btn-primary mt-2 w-full"
+          disabled={busy || !username || !isFutureExpiry(expiresAt)}
+        >
           {busy ? t("generating") : t("generateSecret")}
         </button>
       </form>
@@ -380,7 +472,9 @@ function EditAccessModal({
   const [scope, setScope] = useState<PushScope>(
     secret.pushScope ?? (secret.canPush ? "all" : "none"),
   );
-  const [repositories, setRepositories] = useState<string[]>(secret.pushRepositories ?? []);
+  const [repositories, setRepositories] = useState<string[]>(
+    secret.pushRepositories ?? [],
+  );
   const [draft, setDraft] = useState("");
   const [expiresAt, setExpiresAt] = useState(toLocalInput(secret.expiresAt));
   const [error, setError] = useState<string | null>(null);
@@ -399,7 +493,9 @@ function EditAccessModal({
     try {
       await api.updateSecret(secret.id, {
         ...access,
-        ...(expiresAt ? { expiresAt: expiryISO(expiresAt) } : { clearExpiresAt: true }),
+        ...(expiresAt
+          ? { expiresAt: expiryISO(expiresAt) }
+          : { clearExpiresAt: true }),
       });
       onSaved();
       onClose();
@@ -410,7 +506,11 @@ function EditAccessModal({
   };
 
   return (
-    <Modal title={`${t("editAccessTitle")} // ${secret.username}`} onClose={onClose} wide>
+    <Modal
+      title={`${t("editAccessTitle")} // ${secret.username}`}
+      onClose={onClose}
+      wide
+    >
       <form onSubmit={submit}>
         <ErrorLine error={error} />
         <div className="mb-4 flex items-center gap-2">
@@ -437,7 +537,10 @@ function EditAccessModal({
           invalid={scopeInvalid}
         />
         <ExpiryField value={expiresAt} onChange={setExpiresAt} />
-        <button className="btn btn-primary w-full" disabled={busy || !isFutureExpiry(expiresAt)}>
+        <button
+          className="btn btn-primary w-full"
+          disabled={busy || !isFutureExpiry(expiresAt)}
+        >
           {busy ? t("saving") : t("saveAccess")}
         </button>
       </form>
@@ -445,22 +548,54 @@ function EditAccessModal({
   );
 }
 
-function RotateModal({ secret, onClose, onRotated }: { secret: Secret; onClose: () => void; onRotated: (plaintext: string) => void }) {
+function RotateModal({
+  secret,
+  onClose,
+  onRotated,
+}: {
+  secret: Secret;
+  onClose: () => void;
+  onRotated: (plaintext: string) => void;
+}) {
   const { t } = useLang();
   const [expiresAt, setExpiresAt] = useState(toLocalInput(secret.expiresAt));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  return <Modal title={`${t("rotate")} // ${secret.username}`} onClose={onClose}>
-    <p className="mb-4 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-amber">{t("rotateWarn")}</p>
-    <ExpiryField value={expiresAt} onChange={setExpiresAt} />
-    <p className="mb-4 text-xs text-faint">{t("rotateExpiryHint")}</p>
-    <ErrorLine error={error} />
-    <button className="btn btn-primary w-full" disabled={busy || !isFutureExpiry(expiresAt) || (!!secret.expiresAt && !expiresAt)} onClick={async () => {
-      setBusy(true); setError(null);
-      try { const response = await api.rotateSecret(secret.id, expiryISO(expiresAt)); onRotated(response.plaintext); onClose(); }
-      catch(err) { setError(err instanceof ApiError ? err.message : String(err)); setBusy(false); }
-    }}>{busy ? t("generating") : t("rotate")}</button>
-  </Modal>;
+  return (
+    <Modal title={`${t("rotate")} // ${secret.username}`} onClose={onClose}>
+      <p className="mb-4 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-amber">
+        {t("rotateWarn")}
+      </p>
+      <ExpiryField value={expiresAt} onChange={setExpiresAt} />
+      <p className="mb-4 text-xs text-faint">{t("rotateExpiryHint")}</p>
+      <ErrorLine error={error} />
+      <button
+        className="btn btn-primary w-full"
+        disabled={
+          busy ||
+          !isFutureExpiry(expiresAt) ||
+          (!!secret.expiresAt && !expiresAt)
+        }
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            const response = await api.rotateSecret(
+              secret.id,
+              expiryISO(expiresAt),
+            );
+            onRotated(response.plaintext);
+            onClose();
+          } catch (err) {
+            setError(err instanceof ApiError ? err.message : String(err));
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? t("generating") : t("rotate")}
+      </button>
+    </Modal>
+  );
 }
 
 export function Secrets() {
@@ -470,7 +605,10 @@ export function Secrets() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Secret | null>(null);
   const [rotating, setRotating] = useState<Secret | null>(null);
-  const [rotated, setRotated] = useState<{ username: string; plaintext: string } | null>(null);
+  const [rotated, setRotated] = useState<{
+    username: string;
+    plaintext: string;
+  } | null>(null);
 
   const load = useCallback(() => {
     api
@@ -479,7 +617,9 @@ export function Secrets() {
         setSecrets(response.secrets);
         setError(null);
       })
-      .catch((err) => setError(String(err instanceof ApiError ? err.message : err)));
+      .catch((err) =>
+        setError(String(err instanceof ApiError ? err.message : err)),
+      );
   }, []);
   useEffect(load, [load]);
 
@@ -503,7 +643,9 @@ export function Secrets() {
       <button className="btn" onClick={() => setEditing(secret)}>
         {t("editAccess")}
       </button>
-      <button className="btn" onClick={() => setRotating(secret)}>{t("rotate")}</button>
+      <button className="btn" onClick={() => setRotating(secret)}>
+        {t("rotate")}
+      </button>
       <Confirm
         message={t("sure")}
         action={t("delete")}
@@ -517,7 +659,9 @@ export function Secrets() {
     <div>
       <div className="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-ink">{t("secretsTitle")}</h2>
+          <h2 className="text-lg font-semibold text-ink">
+            {t("secretsTitle")}
+          </h2>
           <p className="mt-0.5 text-[13px] text-muted">{t("secretsDesc")}</p>
         </div>
         <button
@@ -560,14 +704,24 @@ export function Secrets() {
                       <td className="max-w-56 truncate font-sans text-muted">
                         {secret.description || "—"}
                       </td>
-                      <td className="text-muted" title={formatDate(secret.lastUsedAt)}>
+                      <td
+                        className="text-muted"
+                        title={formatDate(secret.lastUsedAt)}
+                      >
                         {formatWhen(secret.lastUsedAt)}
                       </td>
-                      <td><ExpiryState secret={secret} /></td>
-                      <td className="text-muted" title={formatDate(secret.createdAt)}>
+                      <td>
+                        <ExpiryState secret={secret} />
+                      </td>
+                      <td
+                        className="text-muted"
+                        title={formatDate(secret.createdAt)}
+                      >
                         {formatWhen(secret.createdAt)}
                       </td>
-                      <td className="whitespace-nowrap text-right">{actions(secret)}</td>
+                      <td className="whitespace-nowrap text-right">
+                        {actions(secret)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -583,7 +737,9 @@ export function Secrets() {
                     <h3 className="truncate font-mono text-sm font-medium text-amber-hi">
                       {secret.username}
                     </h3>
-                    <p className="mt-1 text-xs text-muted">{secret.description || "—"}</p>
+                    <p className="mt-1 text-xs text-muted">
+                      {secret.description || "—"}
+                    </p>
                   </div>
                   <span
                     className="shrink-0 text-[11px] text-faint"
@@ -595,7 +751,9 @@ export function Secrets() {
                 <div className="my-3">
                   <AccessSummary secret={secret} />
                 </div>
-                <div className="mb-3"><ExpiryState secret={secret} /></div>
+                <div className="mb-3">
+                  <ExpiryState secret={secret} />
+                </div>
                 {actions(secret, true)}
               </article>
             ))}
@@ -603,7 +761,9 @@ export function Secrets() {
         </>
       )}
 
-      {creating && <CreateModal onClose={() => setCreating(false)} onCreated={load} />}
+      {creating && (
+        <CreateModal onClose={() => setCreating(false)} onCreated={load} />
+      )}
       {editing && (
         <EditAccessModal
           secret={editing}
@@ -611,7 +771,15 @@ export function Secrets() {
           onSaved={load}
         />
       )}
-      {rotating && <RotateModal secret={rotating} onClose={() => setRotating(null)} onRotated={(plaintext) => setRotated({ username: rotating.username, plaintext })} />}
+      {rotating && (
+        <RotateModal
+          secret={rotating}
+          onClose={() => setRotating(null)}
+          onRotated={(plaintext) =>
+            setRotated({ username: rotating.username, plaintext })
+          }
+        />
+      )}
       {rotated && (
         <RevealPanel
           username={rotated.username}

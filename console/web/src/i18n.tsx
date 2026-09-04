@@ -1,6 +1,12 @@
 // Dependency-free i18n: a typed dictionary, a context, and a toggle.
 // Language defaults to the browser locale and persists in localStorage.
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
 
 export type Lang = "en" | "ko";
 
@@ -17,7 +23,8 @@ const en = {
 
   // forced password change
   forceTitle: "Set a new password",
-  forceDesc: "You are using the default admin password. Choose a new one to continue.",
+  forceDesc:
+    "You are using the default admin password. Choose a new one to continue.",
   currentPassword: "current password",
   confirmPassword: "confirm new password",
   passwordMismatch: "passwords do not match",
@@ -58,7 +65,8 @@ const en = {
 
   // secrets
   secretsTitle: "secrets",
-  secretsDesc: "docker login accounts for CI and deploy hosts — passwords are generated, shown once",
+  secretsDesc:
+    "docker login accounts for CI and deploy hosts — passwords are generated, shown once",
   issueSecret: "+ issue secret",
   secretsEmpty: "no secrets issued — CI has nothing to log in with yet",
   account: "account",
@@ -75,7 +83,8 @@ const en = {
   accountIdHint: "what docker login -u will use, e.g. github-action",
   descriptionPlaceholder: "CI push for my repos",
   accessLabel: "access",
-  accessHint: "pull is always granted — choose where this secret may push (upload/delete)",
+  accessHint:
+    "pull is always granted — choose where this secret may push (upload/delete)",
   pushScopeLabel: "push access",
   pushScopeNone: "no repositories",
   pushScopeNoneHint: "pull only; uploads and deletes are blocked",
@@ -85,10 +94,12 @@ const en = {
   pushScopeSelectedHint: "may push only to the repository names listed below",
   allowedRepositories: "allowed repositories",
   repositoryNamePlaceholder: "org/team/image",
-  repositoryNameHint: "Press Enter or comma to add. Future repository names are allowed.",
+  repositoryNameHint:
+    "Press Enter or comma to add. Future repository names are allowed.",
   addRepository: "add",
   removeRepository: "remove repository",
-  selectedRepositoriesRequired: "Add at least one repository for selected access.",
+  selectedRepositoriesRequired:
+    "Add at least one repository for selected access.",
   pushNone: "push none",
   pushAll: "push all",
   pushSelected: "push selected",
@@ -110,7 +121,8 @@ const en = {
   expired: "expired",
   expiresSoon: "expires soon",
   active: "active",
-  rotateExpiryHint: "Choose a future expiry. For a no-expiry secret, leave blank. To remove an existing expiry, use Edit access first.",
+  rotateExpiryHint:
+    "Choose a future expiry. For a no-expiry secret, leave blank. To remove an existing expiry, use Edit access first.",
 
   // repositories
   reposTitle: "repositories",
@@ -124,14 +136,17 @@ const en = {
   platform: "platform",
   built: "built",
   ref: "ref",
-  deleteTagWarn: "deletes this image digest — every tag pointing at it disappears. cannot be undone.",
+  deleteTagWarn:
+    "deletes this image digest — every tag pointing at it disappears. cannot be undone.",
   deleteRepo: "delete repository",
-  deleteRepoWarn: "removes every tag and manifest reference in this repository. blob data is reclaimed on the next garbage collection. cannot be undone.",
+  deleteRepoWarn:
+    "removes every tag and manifest reference in this repository. blob data is reclaimed on the next garbage collection. cannot be undone.",
   noTagsIn: "no tags in",
 
   // operators
   operatorsTitle: "operators",
-  operatorsDesc: "console login accounts — fully separate from registry secrets",
+  operatorsDesc:
+    "console login accounts — fully separate from registry secrets",
   addOperator: "+ add operator",
   operatorsEmpty: "no operators",
   operator: "operator",
@@ -141,7 +156,8 @@ const en = {
   tempPassword: "temp password",
   deleteOperatorWarn: "revokes their sessions too",
   addOperatorTitle: "add operator",
-  passphraseHint: "chosen by you, min 8 chars — unlike registry secrets, not generated",
+  passphraseHint:
+    "chosen by you, min 8 chars — unlike registry secrets, not generated",
   creating: "creating…",
   createOperator: "create operator",
   myAccount: "my account",
@@ -176,12 +192,15 @@ const en = {
   subMaintenance: "maintenance",
   sessionSection: "session",
   sessionTtl: "session timeout (minutes)",
-  sessionTtlHint: "sign out after this much inactivity — activity keeps extending it",
+  sessionTtlHint:
+    "sign out after this much inactivity — activity keeps extending it",
   maintenanceSection: "maintenance",
   logRetention: "log retention (days)",
-  logRetentionHint: "audit log entries older than this are deleted automatically",
+  logRetentionHint:
+    "audit log entries older than this are deleted automatically",
   repoMaxImages: "max images per repository (0 = unlimited)",
-  repoMaxImagesHint: "when a repository exceeds the limit, the oldest images are deleted automatically — the image `latest` points at is kept. per-repository overrides win",
+  repoMaxImagesHint:
+    "when a repository exceeds the limit, the oldest images are deleted automatically — the image `latest` points at is kept. per-repository overrides win",
   imageLimit: "image limit",
   useDefault: "use default",
   defaultWord: "default",
@@ -198,37 +217,49 @@ const en = {
   repositoryGlob: "repository glob",
   repositoryGlobHint: "Path glob matched against the complete repository name.",
   tagGlob: "tag glob",
-  tagGlobHint: "Both repository and tag patterns must match for protection to apply.",
+  tagGlobHint:
+    "Both repository and tag patterns must match for protection to apply.",
   updated: "updated",
   globSemanticsTitle: "Glob semantics:",
-  globSemantics: "*, ?, and character classes match within one path segment. ** must be a complete segment and recursively matches zero or more segments; production/** includes production and all nested repositories.",
-  immutabilityProtection: "Matching existing tags cannot be overwritten or deleted. Digests referenced by them, repository deletion, and retention cleanup are also protected.",
-  rulesEmpty: "no immutability rules — existing tags can be overwritten or deleted",
-  deleteRuleWarn: "removes this protection rule; matching tags become mutable immediately",
+  globSemantics:
+    "*, ?, and character classes match within one path segment. ** must be a complete segment and recursively matches zero or more segments; production/** includes production and all nested repositories.",
+  immutabilityProtection:
+    "Matching existing tags cannot be overwritten or deleted. Digests referenced by them, repository deletion, and retention cleanup are also protected.",
+  rulesEmpty:
+    "no immutability rules — existing tags can be overwritten or deleted",
+  deleteRuleWarn:
+    "removes this protection rule; matching tags become mutable immediately",
   operationsTitle: "operations",
-  operationsDesc: "storage, background jobs, outbound delivery, scanning, and recovery guidance",
+  operationsDesc:
+    "storage, background jobs, outbound delivery, scanning, and recovery guidance",
   subStorageGc: "storage & GC",
   subWebhooks: "webhooks",
   subScanning: "Trivy scanning",
   subBackup: "backup",
   storageUsage: "storage usage",
   physicalStored: "physical bytes stored",
-  physicalStoredHint: "Actual regular-file bytes under the filesystem registry storage root.",
+  physicalStoredHint:
+    "Actual regular-file bytes under the filesystem registry storage root.",
   logicalReferenced: "logical referenced bytes",
-  logicalReferencedHint: "Unique content digests currently referenced across the registry.",
+  logicalReferencedHint:
+    "Unique content digests currently referenced across the registry.",
   repositoryLogical: "logical referenced bytes (repository)",
   noUsage: "no repository usage",
-  usageDedupNote: "Registry-wide logical bytes deduplicate globally. Each repository subtotal deduplicates internally, but content shared across repositories appears in each subtotal. Physical bytes are authoritative on disk.",
+  usageDedupNote:
+    "Registry-wide logical bytes deduplicate globally. Each repository subtotal deduplicates internally, but content shared across repositories appears in each subtotal. Physical bytes are authoritative on disk.",
   runGc: "run garbage collection",
-  runGcHint: "Dry run reports candidates. Destructive mode permanently deletes unreferenced blobs and applies an upload safety window.",
+  runGcHint:
+    "Dry run reports candidates. Destructive mode permanently deletes unreferenced blobs and applies an upload safety window.",
   runDryGc: "run dry-run GC",
   runDestructiveGc: "run destructive GC",
   destructiveGc: "destructive garbage collection",
-  destructiveGcWarn: "This permanently deletes unreferenced blobs. Stop registry writes for the strongest safety guarantee. This action is never confirmed automatically.",
+  destructiveGcWarn:
+    "This permanently deletes unreferenced blobs. Stop registry writes for the strongest safety guarantee. This action is never confirmed automatically.",
   typeToConfirm: "type the exact confirmation",
   starting: "starting…",
   gcSchedule: "garbage collection schedule",
-  gcScheduleHint: "The scheduler checks once per minute. Only one GC run is accepted at a time.",
+  gcScheduleHint:
+    "The scheduler checks once per minute. Only one GC run is accepted at a time.",
   enabled: "enabled",
   disable: "disable",
   enable: "enable",
@@ -236,7 +267,8 @@ const en = {
   destructive: "destructive",
   intervalMinutes: "interval (minutes)",
   uploadSafetyWindow: "upload safety window",
-  destructiveScheduleWarn: "An enabled destructive schedule permanently deletes unreferenced blobs. Explicit confirmation is required each time you save this mode.",
+  destructiveScheduleWarn:
+    "An enabled destructive schedule permanently deletes unreferenced blobs. Explicit confirmation is required each time you save this mode.",
   gcHistory: "GC run history",
   status: "status",
   statusQueued: "queued",
@@ -255,7 +287,8 @@ const en = {
   noGcRuns: "no garbage collection runs",
   loadMore: "load more",
   webhooksTitle: "webhooks",
-  webhooksDesc: "signed outbound notifications for registry and operations events",
+  webhooksDesc:
+    "signed outbound notifications for registry and operations events",
   addWebhook: "+ add webhook",
   webhooksEmpty: "no webhook endpoints configured",
   createWebhook: "create webhook",
@@ -273,9 +306,11 @@ const en = {
   privateAllowed: "private network allowed",
   publicOnly: "public targets only",
   ssrfWarningTitle: "SSRF warning:",
-  ssrfWarning: "Private-network access lets this server connect to loopback, link-local, private, and otherwise non-public addresses. Enable only for a specific trusted internal receiver.",
+  ssrfWarning:
+    "Private-network access lets this server connect to loopback, link-local, private, and otherwise non-public addresses. Enable only for a specific trusted internal receiver.",
   signingSecret: "webhook signing secret",
-  webhookSecretOnce: "Shown once only. Store it now; the saved secret can never be retrieved from the console.",
+  webhookSecretOnce:
+    "Shown once only. Store it now; the saved secret can never be retrieved from the console.",
   deliveries: "deliveries",
   deliveryHistory: "delivery history",
   attempts: "attempts",
@@ -284,27 +319,33 @@ const en = {
   nextAttempt: "next attempt",
   delivered: "delivered",
   noDeliveries: "no deliveries for this endpoint",
-  rotateWebhookWarn: "replaces the signing secret immediately; the old secret can no longer verify deliveries",
+  rotateWebhookWarn:
+    "replaces the signing secret immediately; the old secret can no longer verify deliveries",
   deleteWebhookWarn: "deletes this endpoint and its delivery history",
   scanningTitle: "Trivy scanning",
-  scanningDesc: "non-blocking vulnerability scans and CycloneDX software bills of materials",
+  scanningDesc:
+    "non-blocking vulnerability scans and CycloneDX software bills of materials",
   trivyReady: "Trivy is available",
   trivyUnavailable: "Trivy is unavailable",
   configured: "configured",
   notConfigured: "not configured",
   tlsInsecure: "TLS verification disabled",
   tlsVerified: "TLS verification enabled",
-  trivyReadyHint: "The operator-configured Trivy path and registry target are ready.",
-  trivyUnavailableHint: "Configure both DOTGAN_TRIVY_PATH and DOTGAN_SCAN_REGISTRY on the server. Dotgan never downloads a scanner at runtime.",
+  trivyReadyHint:
+    "The operator-configured Trivy path and registry target are ready.",
+  trivyUnavailableHint:
+    "Configure both DOTGAN_TRIVY_PATH and DOTGAN_SCAN_REGISTRY on the server. Dotgan never downloads a scanner at runtime.",
   scanSettings: "scan settings",
   scanOnPushOn: "scan on push enabled",
   scanOnPushOff: "scan on push disabled",
   scanTimeout: "scan timeout (seconds)",
-  scanNonBlocking: "Scanning never blocks image pulls or pushes. Maximum concurrency is 2.",
+  scanNonBlocking:
+    "Scanning never blocks image pulls or pushes. Maximum concurrency is 2.",
   manualScan: "manual scan",
   reference: "reference",
   startScan: "start scan",
-  manualScanUnavailable: "Manual scanning is disabled until Trivy and the scan registry are configured.",
+  manualScanUnavailable:
+    "Manual scanning is disabled until Trivy and the scan registry are configured.",
   scanHistory: "scan history",
   filterRepository: "filter by exact repository",
   filter: "filter",
@@ -316,20 +357,25 @@ const en = {
   download: "download",
   notAvailable: "not available",
   backupTitle: "offline backup & restore",
-  backupDesc: "Operator-run CLI workflow for a verified, recoverable copy of registry storage and metadata.",
+  backupDesc:
+    "Operator-run CLI workflow for a verified, recoverable copy of registry storage and metadata.",
   offlineOnly: "Offline workflow only.",
-  offlineOnlyHint: "There is intentionally no online backup button. Run these commands on the registry host while writes are stopped.",
+  offlineOnlyHint:
+    "There is intentionally no online backup button. Run these commands on the registry host while writes are stopped.",
   stopWrites: "Stop registry writes",
-  stopWritesHint: "Keep the registry stopped until both database and blob operations are complete.",
+  stopWritesHint:
+    "Keep the registry stopped until both database and blob operations are complete.",
   createBackup: "Create a staged backup",
   verifyBackup: "Verify checksums and sizes",
   restoreBackup: "Restore only after verification",
-  restoreWarn: "Restore is destructive and requires the literal RESTORE confirmation. Timestamped pre-restore paths are retained for rollback.",
+  restoreWarn:
+    "Restore is destructive and requires the literal RESTORE confirmation. Timestamped pre-restore paths are retained for rollback.",
   operationsDocs: "Full operations documentation",
 
   // sessions
   sessionsTitle: "sessions",
-  sessionsDesc: "your active console logins — revoke anything you don't recognize",
+  sessionsDesc:
+    "your active console logins — revoke anything you don't recognize",
   sessionsEmpty: "no active sessions",
   session: "session",
   agent: "agent",
@@ -351,7 +397,8 @@ const ko: typeof en = {
 
   // forced password change
   forceTitle: "새 비밀번호 설정",
-  forceDesc: "기본 관리자 비밀번호(admin)를 사용 중입니다. 계속하려면 새 비밀번호를 설정하세요.",
+  forceDesc:
+    "기본 관리자 비밀번호(admin)를 사용 중입니다. 계속하려면 새 비밀번호를 설정하세요.",
   currentPassword: "현재 비밀번호",
   confirmPassword: "새 비밀번호 확인",
   passwordMismatch: "새 비밀번호가 서로 다릅니다",
@@ -392,7 +439,8 @@ const ko: typeof en = {
 
   // secrets
   secretsTitle: "시크릿",
-  secretsDesc: "CI·배포 호스트가 docker login에 쓰는 계정 — 비밀번호는 생성되어 한 번만 표시됩니다",
+  secretsDesc:
+    "CI·배포 호스트가 docker login에 쓰는 계정 — 비밀번호는 생성되어 한 번만 표시됩니다",
   issueSecret: "+ 시크릿 발급",
   secretsEmpty: "발급된 시크릿이 없습니다 — CI가 로그인할 방법이 아직 없어요",
   account: "계정",
@@ -409,7 +457,8 @@ const ko: typeof en = {
   accountIdHint: "docker login -u에 쓸 이름, 예: github-action",
   descriptionPlaceholder: "레포 CI push용",
   accessLabel: "권한",
-  accessHint: "pull은 항상 포함됩니다 — push(업로드/삭제)할 저장소 범위를 선택하세요",
+  accessHint:
+    "pull은 항상 포함됩니다 — push(업로드/삭제)할 저장소 범위를 선택하세요",
   pushScopeLabel: "push 권한",
   pushScopeNone: "허용 안 함",
   pushScopeNoneHint: "pull 전용이며 업로드와 삭제는 차단됩니다",
@@ -419,10 +468,12 @@ const ko: typeof en = {
   pushScopeSelectedHint: "아래에 등록한 저장소 이름에만 push할 수 있습니다",
   allowedRepositories: "허용 저장소",
   repositoryNamePlaceholder: "org/team/image",
-  repositoryNameHint: "Enter 또는 쉼표로 추가합니다. 아직 없는 저장소 이름도 등록할 수 있습니다.",
+  repositoryNameHint:
+    "Enter 또는 쉼표로 추가합니다. 아직 없는 저장소 이름도 등록할 수 있습니다.",
   addRepository: "추가",
   removeRepository: "저장소 제거",
-  selectedRepositoriesRequired: "선택 권한에는 저장소를 하나 이상 추가해야 합니다.",
+  selectedRepositoriesRequired:
+    "선택 권한에는 저장소를 하나 이상 추가해야 합니다.",
   pushNone: "push 없음",
   pushAll: "push 전체",
   pushSelected: "push 선택",
@@ -433,18 +484,21 @@ const ko: typeof en = {
   generating: "생성 중…",
   generateSecret: "시크릿 생성",
   secretIssued: "시크릿 발급됨",
-  shownOnce: "▲ 지금 한 번만 표시됩니다 — 즉시 보관하세요. 서버에는 해시만 남습니다.",
+  shownOnce:
+    "▲ 지금 한 번만 표시됩니다 — 즉시 보관하세요. 서버에는 해시만 남습니다.",
   dockerLogin: "docker login",
   githubActions: "github actions",
   storedItClose: "보관했습니다 — 닫기",
   expiresAt: "만료 시각",
   expiry: "만료",
-  expiryHint: "비워 두면 만료되지 않습니다. 시각은 현재 지역 시간대 기준입니다.",
+  expiryHint:
+    "비워 두면 만료되지 않습니다. 시각은 현재 지역 시간대 기준입니다.",
   neverExpires: "만료 없음",
   expired: "만료됨",
   expiresSoon: "곧 만료",
   active: "활성",
-  rotateExpiryHint: "미래 만료 시각을 선택하세요. 기존 만료가 없는 경우에는 비워 두세요. 기존 만료를 없애려면 먼저 권한 수정에서 지우세요.",
+  rotateExpiryHint:
+    "미래 만료 시각을 선택하세요. 기존 만료가 없는 경우에는 비워 두세요. 기존 만료를 없애려면 먼저 권한 수정에서 지우세요.",
 
   // repositories
   reposTitle: "저장소",
@@ -458,9 +512,11 @@ const ko: typeof en = {
   platform: "플랫폼",
   built: "빌드",
   ref: "참조",
-  deleteTagWarn: "이 이미지 다이제스트를 삭제합니다 — 같은 이미지를 가리키는 모든 태그가 사라집니다. 되돌릴 수 없습니다.",
+  deleteTagWarn:
+    "이 이미지 다이제스트를 삭제합니다 — 같은 이미지를 가리키는 모든 태그가 사라집니다. 되돌릴 수 없습니다.",
   deleteRepo: "저장소 삭제",
-  deleteRepoWarn: "이 저장소의 모든 태그와 매니페스트 참조를 삭제합니다. blob 데이터는 다음 가비지 컬렉션 때 정리됩니다. 되돌릴 수 없습니다.",
+  deleteRepoWarn:
+    "이 저장소의 모든 태그와 매니페스트 참조를 삭제합니다. blob 데이터는 다음 가비지 컬렉션 때 정리됩니다. 되돌릴 수 없습니다.",
   noTagsIn: "태그 없음:",
 
   // operators
@@ -475,7 +531,8 @@ const ko: typeof en = {
   tempPassword: "임시 비밀번호",
   deleteOperatorWarn: "세션도 함께 폐기됩니다",
   addOperatorTitle: "운영자 추가",
-  passphraseHint: "직접 정하는 비밀번호, 8자 이상 — 레지스트리 시크릿과 달리 생성되지 않습니다",
+  passphraseHint:
+    "직접 정하는 비밀번호, 8자 이상 — 레지스트리 시크릿과 달리 생성되지 않습니다",
   creating: "생성 중…",
   createOperator: "운영자 생성",
   myAccount: "내 계정",
@@ -510,12 +567,14 @@ const ko: typeof en = {
   subMaintenance: "유지보수",
   sessionSection: "세션",
   sessionTtl: "세션 만료 (분)",
-  sessionTtlHint: "이 시간 동안 활동이 없으면 로그아웃됩니다 — 활동 중에는 계속 연장",
+  sessionTtlHint:
+    "이 시간 동안 활동이 없으면 로그아웃됩니다 — 활동 중에는 계속 연장",
   maintenanceSection: "유지보수",
   logRetention: "로그 보관기간 (일)",
   logRetentionHint: "이 기간이 지난 감사 로그는 자동으로 삭제됩니다",
   repoMaxImages: "레포지토리당 최대 이미지 수 (0 = 무제한)",
-  repoMaxImagesHint: "한도를 넘으면 오래된 이미지부터 자동 삭제됩니다 — latest가 가리키는 이미지는 유지. 레포별 설정이 우선",
+  repoMaxImagesHint:
+    "한도를 넘으면 오래된 이미지부터 자동 삭제됩니다 — latest가 가리키는 이미지는 유지. 레포별 설정이 우선",
   imageLimit: "이미지 한도",
   useDefault: "기본값 사용",
   defaultWord: "기본값",
@@ -525,7 +584,8 @@ const ko: typeof en = {
 
   // policies and operations
   policiesTitle: "태그 불변성",
-  policiesDesc: "저장소와 태그 패턴에 맞는 이미지를 덮어쓰기와 삭제로부터 보호합니다",
+  policiesDesc:
+    "저장소와 태그 패턴에 맞는 이미지를 덮어쓰기와 삭제로부터 보호합니다",
   addRule: "+ 규칙 추가",
   createRule: "불변성 규칙 생성",
   editRule: "불변성 규칙 수정",
@@ -535,10 +595,14 @@ const ko: typeof en = {
   tagGlobHint: "저장소와 태그 패턴이 모두 일치해야 보호가 적용됩니다.",
   updated: "수정",
   globSemanticsTitle: "Glob 규칙:",
-  globSemantics: "*, ?, 문자 클래스는 한 경로 구간 안에서 일치합니다. **는 반드시 독립된 구간이어야 하며 0개 이상의 구간과 재귀적으로 일치합니다. production/**는 production과 모든 하위 저장소를 포함합니다.",
-  immutabilityProtection: "일치하는 기존 태그는 덮어쓰거나 삭제할 수 없습니다. 해당 태그가 참조하는 다이제스트, 저장소 삭제, 보존 기간 정리도 보호됩니다.",
-  rulesEmpty: "불변성 규칙이 없습니다 — 기존 태그를 덮어쓰거나 삭제할 수 있습니다",
-  deleteRuleWarn: "이 보호 규칙을 제거하면 일치하는 태그가 즉시 변경 가능해집니다",
+  globSemantics:
+    "*, ?, 문자 클래스는 한 경로 구간 안에서 일치합니다. **는 반드시 독립된 구간이어야 하며 0개 이상의 구간과 재귀적으로 일치합니다. production/**는 production과 모든 하위 저장소를 포함합니다.",
+  immutabilityProtection:
+    "일치하는 기존 태그는 덮어쓰거나 삭제할 수 없습니다. 해당 태그가 참조하는 다이제스트, 저장소 삭제, 보존 기간 정리도 보호됩니다.",
+  rulesEmpty:
+    "불변성 규칙이 없습니다 — 기존 태그를 덮어쓰거나 삭제할 수 있습니다",
+  deleteRuleWarn:
+    "이 보호 규칙을 제거하면 일치하는 태그가 즉시 변경 가능해집니다",
   operationsTitle: "운영",
   operationsDesc: "스토리지, 백그라운드 작업, 외부 전송, 스캔과 복구 안내",
   subStorageGc: "스토리지 & GC",
@@ -547,22 +611,28 @@ const ko: typeof en = {
   subBackup: "백업",
   storageUsage: "스토리지 사용량",
   physicalStored: "물리 저장 바이트",
-  physicalStoredHint: "파일시스템 레지스트리 저장 루트에 실제로 저장된 일반 파일의 크기입니다.",
+  physicalStoredHint:
+    "파일시스템 레지스트리 저장 루트에 실제로 저장된 일반 파일의 크기입니다.",
   logicalReferenced: "논리 참조 바이트",
-  logicalReferencedHint: "레지스트리 전체에서 현재 참조 중인 고유 콘텐츠 다이제스트 크기입니다.",
+  logicalReferencedHint:
+    "레지스트리 전체에서 현재 참조 중인 고유 콘텐츠 다이제스트 크기입니다.",
   repositoryLogical: "논리 참조 바이트 (저장소)",
   noUsage: "저장소 사용량 없음",
-  usageDedupNote: "레지스트리 전체 논리 크기는 전역 중복을 제거합니다. 저장소별 합계는 각 저장소 안에서만 중복을 제거하므로 공유 콘텐츠가 여러 합계에 포함될 수 있습니다. 디스크 기준 값은 물리 바이트입니다.",
+  usageDedupNote:
+    "레지스트리 전체 논리 크기는 전역 중복을 제거합니다. 저장소별 합계는 각 저장소 안에서만 중복을 제거하므로 공유 콘텐츠가 여러 합계에 포함될 수 있습니다. 디스크 기준 값은 물리 바이트입니다.",
   runGc: "가비지 컬렉션 실행",
-  runGcHint: "드라이런은 삭제 후보만 보고합니다. 삭제 모드는 참조되지 않은 blob을 영구 삭제하며 업로드 안전 시간을 적용합니다.",
+  runGcHint:
+    "드라이런은 삭제 후보만 보고합니다. 삭제 모드는 참조되지 않은 blob을 영구 삭제하며 업로드 안전 시간을 적용합니다.",
   runDryGc: "GC 드라이런 실행",
   runDestructiveGc: "삭제 GC 실행",
   destructiveGc: "삭제 가비지 컬렉션",
-  destructiveGcWarn: "참조되지 않은 blob을 영구 삭제합니다. 가장 강한 안전 보장을 위해 레지스트리 쓰기를 중지하세요. 이 작업은 자동 확인되지 않습니다.",
+  destructiveGcWarn:
+    "참조되지 않은 blob을 영구 삭제합니다. 가장 강한 안전 보장을 위해 레지스트리 쓰기를 중지하세요. 이 작업은 자동 확인되지 않습니다.",
   typeToConfirm: "정확한 확인 문구 입력",
   starting: "시작 중…",
   gcSchedule: "가비지 컬렉션 일정",
-  gcScheduleHint: "스케줄러는 매분 확인합니다. 한 번에 하나의 GC 실행만 허용됩니다.",
+  gcScheduleHint:
+    "스케줄러는 매분 확인합니다. 한 번에 하나의 GC 실행만 허용됩니다.",
   enabled: "활성",
   disable: "비활성화",
   enable: "활성화",
@@ -570,7 +640,8 @@ const ko: typeof en = {
   destructive: "삭제",
   intervalMinutes: "간격 (분)",
   uploadSafetyWindow: "업로드 안전 시간",
-  destructiveScheduleWarn: "활성화된 삭제 일정은 참조되지 않은 blob을 영구 삭제합니다. 이 모드를 저장할 때마다 명시적 확인이 필요합니다.",
+  destructiveScheduleWarn:
+    "활성화된 삭제 일정은 참조되지 않은 blob을 영구 삭제합니다. 이 모드를 저장할 때마다 명시적 확인이 필요합니다.",
   gcHistory: "GC 실행 기록",
   status: "상태",
   statusQueued: "대기 중",
@@ -607,9 +678,11 @@ const ko: typeof en = {
   privateAllowed: "사설 네트워크 허용",
   publicOnly: "공개 대상만",
   ssrfWarningTitle: "SSRF 경고:",
-  ssrfWarning: "사설 네트워크 접근을 켜면 서버가 루프백, 링크 로컬, 사설 및 비공개 주소에 연결할 수 있습니다. 신뢰하는 특정 내부 수신자에만 사용하세요.",
+  ssrfWarning:
+    "사설 네트워크 접근을 켜면 서버가 루프백, 링크 로컬, 사설 및 비공개 주소에 연결할 수 있습니다. 신뢰하는 특정 내부 수신자에만 사용하세요.",
   signingSecret: "웹훅 서명 시크릿",
-  webhookSecretOnce: "한 번만 표시됩니다. 지금 보관하세요. 저장된 시크릿은 콘솔에서 다시 조회할 수 없습니다.",
+  webhookSecretOnce:
+    "한 번만 표시됩니다. 지금 보관하세요. 저장된 시크릿은 콘솔에서 다시 조회할 수 없습니다.",
   deliveries: "전송 기록",
   deliveryHistory: "전송 기록",
   attempts: "시도",
@@ -618,27 +691,33 @@ const ko: typeof en = {
   nextAttempt: "다음 시도",
   delivered: "전송 완료",
   noDeliveries: "이 엔드포인트의 전송 기록이 없습니다",
-  rotateWebhookWarn: "서명 시크릿을 즉시 교체합니다. 기존 시크릿으로는 이후 전송을 검증할 수 없습니다",
+  rotateWebhookWarn:
+    "서명 시크릿을 즉시 교체합니다. 기존 시크릿으로는 이후 전송을 검증할 수 없습니다",
   deleteWebhookWarn: "이 엔드포인트와 전송 기록을 삭제합니다",
   scanningTitle: "Trivy 스캔",
-  scanningDesc: "push를 차단하지 않는 취약점 스캔과 CycloneDX 소프트웨어 자재 명세서",
+  scanningDesc:
+    "push를 차단하지 않는 취약점 스캔과 CycloneDX 소프트웨어 자재 명세서",
   trivyReady: "Trivy 사용 가능",
   trivyUnavailable: "Trivy 사용 불가",
   configured: "설정됨",
   notConfigured: "미설정",
   tlsInsecure: "TLS 검증 꺼짐",
   tlsVerified: "TLS 검증 켜짐",
-  trivyReadyHint: "운영자가 지정한 Trivy 경로와 레지스트리 대상이 준비되었습니다.",
-  trivyUnavailableHint: "서버에 DOTGAN_TRIVY_PATH와 DOTGAN_SCAN_REGISTRY를 모두 설정하세요. Dotgan은 실행 중 스캐너를 내려받지 않습니다.",
+  trivyReadyHint:
+    "운영자가 지정한 Trivy 경로와 레지스트리 대상이 준비되었습니다.",
+  trivyUnavailableHint:
+    "서버에 DOTGAN_TRIVY_PATH와 DOTGAN_SCAN_REGISTRY를 모두 설정하세요. Dotgan은 실행 중 스캐너를 내려받지 않습니다.",
   scanSettings: "스캔 설정",
   scanOnPushOn: "push 시 스캔 활성",
   scanOnPushOff: "push 시 스캔 비활성",
   scanTimeout: "스캔 제한 시간 (초)",
-  scanNonBlocking: "스캔은 이미지 pull이나 push를 차단하지 않습니다. 최대 동시 실행 수는 2입니다.",
+  scanNonBlocking:
+    "스캔은 이미지 pull이나 push를 차단하지 않습니다. 최대 동시 실행 수는 2입니다.",
   manualScan: "수동 스캔",
   reference: "참조",
   startScan: "스캔 시작",
-  manualScanUnavailable: "Trivy와 스캔 레지스트리를 설정할 때까지 수동 스캔을 실행할 수 없습니다.",
+  manualScanUnavailable:
+    "Trivy와 스캔 레지스트리를 설정할 때까지 수동 스캔을 실행할 수 없습니다.",
   scanHistory: "스캔 기록",
   filterRepository: "정확한 저장소 이름으로 필터",
   filter: "필터",
@@ -650,15 +729,19 @@ const ko: typeof en = {
   download: "다운로드",
   notAvailable: "사용할 수 없음",
   backupTitle: "오프라인 백업 & 복원",
-  backupDesc: "레지스트리 스토리지와 메타데이터를 검증 가능한 형태로 보관하고 복구하는 운영자 CLI 절차입니다.",
+  backupDesc:
+    "레지스트리 스토리지와 메타데이터를 검증 가능한 형태로 보관하고 복구하는 운영자 CLI 절차입니다.",
   offlineOnly: "오프라인 절차 전용입니다.",
-  offlineOnlyHint: "온라인 백업 버튼은 의도적으로 제공하지 않습니다. 레지스트리 쓰기를 중지한 상태로 호스트에서 명령을 실행하세요.",
+  offlineOnlyHint:
+    "온라인 백업 버튼은 의도적으로 제공하지 않습니다. 레지스트리 쓰기를 중지한 상태로 호스트에서 명령을 실행하세요.",
   stopWrites: "레지스트리 쓰기 중지",
-  stopWritesHint: "데이터베이스와 blob 작업이 모두 끝날 때까지 레지스트리를 중지 상태로 유지하세요.",
+  stopWritesHint:
+    "데이터베이스와 blob 작업이 모두 끝날 때까지 레지스트리를 중지 상태로 유지하세요.",
   createBackup: "단계적 백업 생성",
   verifyBackup: "체크섬과 크기 검증",
   restoreBackup: "검증 후에만 복원",
-  restoreWarn: "복원은 파괴적이며 RESTORE 확인 문구가 필요합니다. 롤백을 위한 타임스탬프 pre-restore 경로가 보존됩니다.",
+  restoreWarn:
+    "복원은 파괴적이며 RESTORE 확인 문구가 필요합니다. 롤백을 위한 타임스탬프 pre-restore 경로가 보존됩니다.",
   operationsDocs: "전체 운영 문서",
 
   // sessions
@@ -697,7 +780,11 @@ export function LangProvider({ children }: { children: ReactNode }) {
     setLangState(l);
   }, []);
   const t = useCallback((k: MsgKey) => dicts[lang][k], [lang]);
-  return <LangContext.Provider value={{ lang, setLang, t }}>{children}</LangContext.Provider>;
+  return (
+    <LangContext.Provider value={{ lang, setLang, t }}>
+      {children}
+    </LangContext.Provider>
+  );
 }
 
 export function useLang() {

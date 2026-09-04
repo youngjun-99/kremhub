@@ -19,8 +19,12 @@ export function Modal({
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => {
-      (panelRef.current?.querySelector<HTMLElement>("[autofocus]") ??
-        panelRef.current?.querySelector<HTMLElement>("input, select, textarea, button, a[href]"))?.focus();
+      (
+        panelRef.current?.querySelector<HTMLElement>("[autofocus]") ??
+        panelRef.current?.querySelector<HTMLElement>(
+          "input, select, textarea, button, a[href]",
+        )
+      )?.focus();
     }, 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose?.();
@@ -48,9 +52,16 @@ export function Modal({
         className={`panel reveal mb-4 w-full ${wide ? "max-w-2xl" : "max-w-md"} border-line-hi shadow-xl`}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <span id={titleId} className="microlabel text-amber">{title}</span>
+          <span id={titleId} className="microlabel text-amber">
+            {title}
+          </span>
           {onClose && (
-            <button type="button" className="btn-ghost btn" onClick={onClose} aria-label={t("close")}>
+            <button
+              type="button"
+              className="btn-ghost btn"
+              onClick={onClose}
+              aria-label={t("close")}
+            >
               ✕
             </button>
           )}
@@ -107,7 +118,11 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
         setTimeout(() => setState("idle"), 1400);
       }}
     >
-      {state === "copied" ? t("copied") : state === "failed" ? "✗" : (label ?? t("copy"))}
+      {state === "copied"
+        ? t("copied")
+        : state === "failed"
+          ? "✗"
+          : (label ?? t("copy"))}
     </button>
   );
 }
@@ -125,7 +140,9 @@ export function Field({
     <label className="mb-4 block">
       <span className="microlabel mb-1.5 block">{label}</span>
       {children}
-      {hint && <span className="mt-1 block font-sans text-xs text-faint">{hint}</span>}
+      {hint && (
+        <span className="mt-1 block font-sans text-xs text-faint">{hint}</span>
+      )}
     </label>
   );
 }
@@ -148,7 +165,8 @@ export function Toggle({
       className={`btn ${checked ? "border-amber! text-amber!" : ""}`}
       aria-pressed={checked}
     >
-      <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle"
+      <span
+        className="mr-2 inline-block h-2 w-2 rounded-full align-middle"
         style={{
           background: checked ? "var(--color-amber)" : "var(--color-faint)",
           boxShadow: checked ? "0 0 6px var(--color-amber)" : "none",
@@ -214,7 +232,11 @@ export function Confirm({
 
   return (
     <>
-      <button type="button" className={`btn ${danger ? "btn-danger" : ""}`} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={`btn ${danger ? "btn-danger" : ""}`}
+        onClick={() => setOpen(true)}
+      >
         {action}
       </button>
       {open && (
@@ -224,7 +246,11 @@ export function Confirm({
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
-          <div className="panel reveal w-full max-w-sm p-6" role="alertdialog" aria-modal="true">
+          <div
+            className="panel reveal w-full max-w-sm p-6"
+            role="alertdialog"
+            aria-modal="true"
+          >
             <div className="flex gap-3.5">
               <span
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
@@ -253,7 +279,9 @@ export function Confirm({
                     {target}
                   </p>
                 )}
-                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{message}</p>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+                  {message}
+                </p>
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">

@@ -9,10 +9,15 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers:
+      body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: "same-origin",
   });
@@ -23,11 +28,17 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
       if (!res.ok) throw new ApiError(res.status, text || res.statusText);
-      throw new ApiError(res.status, "server returned an invalid JSON response");
+      throw new ApiError(
+        res.status,
+        "server returned an invalid JSON response",
+      );
     }
   }
   if (!res.ok) {
-    throw new ApiError(res.status, typeof data.error === "string" ? data.error : res.statusText);
+    throw new ApiError(
+      res.status,
+      typeof data.error === "string" ? data.error : res.statusText,
+    );
   }
   return data as T;
 }
@@ -217,53 +228,80 @@ export const api = {
 
   listSecrets: () => req<{ secrets: Secret[] }>("GET", "/api/secrets"),
   createSecret: (
-    input: { username: string; description: string; expiresAt?: string | null } & SecretPushAccessInput,
+    input: {
+      username: string;
+      description: string;
+      expiresAt?: string | null;
+    } & SecretPushAccessInput,
   ) =>
     req<{ secret: Secret; plaintext: string }>("POST", "/api/secrets", input),
   updateSecret: (
     id: string,
-    input: Partial<SecretPushAccessInput> & { expiresAt?: string; clearExpiresAt?: boolean },
-  ) =>
-    req<{ secret: Secret }>("PATCH", `/api/secrets/${id}`, input),
+    input: Partial<SecretPushAccessInput> & {
+      expiresAt?: string;
+      clearExpiresAt?: boolean;
+    },
+  ) => req<{ secret: Secret }>("PATCH", `/api/secrets/${id}`, input),
   rotateSecret: (id: string, expiresAt?: string) =>
     req<{ secret: Secret; plaintext: string }>(
       "POST",
       `/api/secrets/${id}/rotate`,
       expiresAt ? { expiresAt } : {},
     ),
-  deleteSecret: (id: string) => req<{ ok: boolean }>("DELETE", `/api/secrets/${id}`),
+  deleteSecret: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/secrets/${id}`),
 
   listUsers: () => req<{ users: User[] }>("GET", "/api/users"),
-  createUser: (input: { username: string; displayName: string; password: string }) =>
-    req<{ user: User }>("POST", "/api/users", input),
-  deleteUser: (id: string) => req<{ ok: boolean }>("DELETE", `/api/users/${id}`),
+  createUser: (input: {
+    username: string;
+    displayName: string;
+    password: string;
+  }) => req<{ user: User }>("POST", "/api/users", input),
+  deleteUser: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/users/${id}`),
   updateMe: (input: { username?: string; displayName?: string }) =>
     req<{ user: User }>("PATCH", "/api/users/me", input),
   changeMyPassword: (current: string, next: string) =>
-    req<{ ok: boolean }>("POST", "/api/users/me/password", { current, new: next }),
+    req<{ ok: boolean }>("POST", "/api/users/me/password", {
+      current,
+      new: next,
+    }),
 
   listSessions: () => req<{ sessions: Session[] }>("GET", "/api/sessions"),
-  revokeSession: (id: string) => req<{ ok: boolean }>("DELETE", `/api/sessions/${id}`),
+  revokeSession: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/sessions/${id}`),
 
   getSettings: () => req<Settings>("GET", "/api/settings"),
   updateSettings: (input: {
     sessionIdleMinutes?: number;
     logRetentionDays?: number;
     repoMaxImages?: number;
-  }) =>
-    req<Settings>("PUT", "/api/settings", input),
-  listLogs: (limit = 200) => req<{ logs: LogEntry[] }>("GET", `/api/logs?limit=${limit}`),
+  }) => req<Settings>("PUT", "/api/settings", input),
+  listLogs: (limit = 200) =>
+    req<{ logs: LogEntry[] }>("GET", `/api/logs?limit=${limit}`),
 
-  listRepositories: () => req<{ repositories: string[] }>("GET", "/api/repositories"),
+  listRepositories: () =>
+    req<{ repositories: string[] }>("GET", "/api/repositories"),
   deleteRepository: (repository: string) =>
-    req<{ ok: boolean }>("DELETE", `/api/repository?repository=${encodeURIComponent(repository)}`),
+    req<{ ok: boolean }>(
+      "DELETE",
+      `/api/repository?repository=${encodeURIComponent(repository)}`,
+    ),
   getRepoPolicy: (repository: string) =>
-    req<RepoPolicy>("GET", `/api/repo-policy?repository=${encodeURIComponent(repository)}`),
+    req<RepoPolicy>(
+      "GET",
+      `/api/repo-policy?repository=${encodeURIComponent(repository)}`,
+    ),
   setRepoPolicy: (repository: string, maxImages: number | null) =>
-    req<RepoPolicy>("PUT", `/api/repo-policy?repository=${encodeURIComponent(repository)}`, {
-      maxImages,
-    }),
-  cleanupNow: () => req<{ deleted: number }>("POST", "/api/maintenance/cleanup"),
+    req<RepoPolicy>(
+      "PUT",
+      `/api/repo-policy?repository=${encodeURIComponent(repository)}`,
+      {
+        maxImages,
+      },
+    ),
+  cleanupNow: () =>
+    req<{ deleted: number }>("POST", "/api/maintenance/cleanup"),
   listTags: (repository: string) =>
     req<{ repository: string; tags: string[] }>(
       "GET",
@@ -283,9 +321,20 @@ export const api = {
   listTagRules: () =>
     req<{ rules: TagImmutabilityRule[] }>("GET", "/api/tag-immutability-rules"),
   createTagRule: (input: { repositoryGlob: string; tagGlob: string }) =>
-    req<{ rule: TagImmutabilityRule }>("POST", "/api/tag-immutability-rules", input),
-  updateTagRule: (id: string, input: { repositoryGlob: string; tagGlob: string }) =>
-    req<{ rule: TagImmutabilityRule }>("PUT", `/api/tag-immutability-rules/${id}`, input),
+    req<{ rule: TagImmutabilityRule }>(
+      "POST",
+      "/api/tag-immutability-rules",
+      input,
+    ),
+  updateTagRule: (
+    id: string,
+    input: { repositoryGlob: string; tagGlob: string },
+  ) =>
+    req<{ rule: TagImmutabilityRule }>(
+      "PUT",
+      `/api/tag-immutability-rules/${id}`,
+      input,
+    ),
   deleteTagRule: (id: string) =>
     req<{ ok: boolean }>("DELETE", `/api/tag-immutability-rules/${id}`),
 
@@ -305,12 +354,18 @@ export const api = {
     confirm?: string;
   }) => req<GCSettings>("PUT", "/api/maintenance/gc/settings", input),
 
-  listWebhooks: () => req<{ endpoints: WebhookEndpoint[] }>("GET", "/api/webhooks"),
+  listWebhooks: () =>
+    req<{ endpoints: WebhookEndpoint[] }>("GET", "/api/webhooks"),
   createWebhook: (input: WebhookInput) =>
-    req<{ endpoint: WebhookEndpoint; signingSecret: string }>("POST", "/api/webhooks", input),
+    req<{ endpoint: WebhookEndpoint; signingSecret: string }>(
+      "POST",
+      "/api/webhooks",
+      input,
+    ),
   updateWebhook: (id: string, input: WebhookInput) =>
     req<{ endpoint: WebhookEndpoint }>("PUT", `/api/webhooks/${id}`, input),
-  deleteWebhook: (id: string) => req<{ ok: boolean }>("DELETE", `/api/webhooks/${id}`),
+  deleteWebhook: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/webhooks/${id}`),
   rotateWebhook: (id: string) =>
     req<{ signingSecret: string }>("POST", `/api/webhooks/${id}/rotate`),
   listWebhookDeliveries: (id: string, cursor = "", limit = 25) =>
@@ -320,16 +375,22 @@ export const api = {
     ),
 
   getScanSettings: () => req<ScanSettings>("GET", "/api/scan-settings"),
-  updateScanSettings: (input: { scanOnPush: boolean; timeoutSeconds: number }) =>
-    req<ScanSettings>("PUT", "/api/scan-settings", input),
+  updateScanSettings: (input: {
+    scanOnPush: boolean;
+    timeoutSeconds: number;
+  }) => req<ScanSettings>("PUT", "/api/scan-settings", input),
   triggerScan: (repository: string, reference: string) =>
-    req<{ scan: ArtifactScan }>("POST", "/api/scans", { repository, reference }),
+    req<{ scan: ArtifactScan }>("POST", "/api/scans", {
+      repository,
+      reference,
+    }),
   listScans: (cursor = "", repository = "", limit = 25) =>
     req<{ scans: ArtifactScan[]; nextCursor: string }>(
       "GET",
       `/api/scans?limit=${limit}&cursor=${encodeURIComponent(cursor)}&repository=${encodeURIComponent(repository)}`,
     ),
-  getScan: (id: string) => req<{ scan: ArtifactScan }>("GET", `/api/scans/${id}`),
+  getScan: (id: string) =>
+    req<{ scan: ArtifactScan }>("GET", `/api/scans/${id}`),
 };
 
 export function formatBytes(n: number): string {
