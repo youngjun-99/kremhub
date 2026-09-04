@@ -17,9 +17,17 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     credentials: "same-origin",
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      if (!res.ok) throw new ApiError(res.status, text || res.statusText);
+      throw new ApiError(res.status, "server returned an invalid JSON response");
+    }
+  }
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? res.statusText);
+    throw new ApiError(res.status, typeof data.error === "string" ? data.error : res.statusText);
   }
   return data as T;
 }
@@ -42,6 +50,7 @@ export interface Secret {
   pushScope: PushScope;
   pushRepositories: string[];
   disabled: boolean;
+  expiresAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
 }
@@ -51,6 +60,104 @@ export type PushScope = "none" | "all" | "selected";
 export interface SecretPushAccessInput {
   pushScope: PushScope;
   pushRepositories: string[];
+}
+
+export interface TagImmutabilityRule {
+  id: string;
+  repositoryGlob: string;
+  tagGlob: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StorageUsage {
+  physicalStoredBytes: number;
+  logicalReferencedBytes: number;
+  repositoryLogicalBytes: Record<string, number>;
+  note: string;
+}
+
+export interface GCRun {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "rejected";
+  dryRun: boolean;
+  details: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GCSettings {
+  enabled: boolean;
+  dryRun: boolean;
+  intervalMinutes: number;
+  uploadSafetyWindowMinutes: number;
+}
+
+export type WebhookEvent = "push" | "delete" | "retention" | "gc" | "scan";
+export interface WebhookEndpoint {
+  id: string;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  enabled: boolean;
+  allowPrivate: boolean;
+  timeoutSeconds: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookInput {
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  enabled: boolean;
+  allowPrivate: boolean;
+  timeoutSeconds: number;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  endpointId: string;
+  eventType: WebhookEvent;
+  payload: string;
+  status: string;
+  attempts: number;
+  responseCode: number | null;
+  error: string;
+  nextAttemptAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtifactScan {
+  id: string;
+  repository: string;
+  reference: string;
+  digest: string;
+  status: string;
+  criticalCount: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  unknownCount: number;
+  report?: string;
+  sbom?: string;
+  error: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScanSettings {
+  scanOnPush: boolean;
+  timeoutSeconds: number;
+  maxConcurrency: number;
+  trivyConfigured: boolean;
+  trivyInsecure: boolean;
 }
 
 export interface Session {
@@ -110,13 +217,20 @@ export const api = {
 
   listSecrets: () => req<{ secrets: Secret[] }>("GET", "/api/secrets"),
   createSecret: (
-    input: { username: string; description: string } & SecretPushAccessInput,
+    input: { username: string; description: string; expiresAt?: string | null } & SecretPushAccessInput,
   ) =>
     req<{ secret: Secret; plaintext: string }>("POST", "/api/secrets", input),
-  updateSecret: (id: string, input: SecretPushAccessInput) =>
+  updateSecret: (
+    id: string,
+    input: Partial<SecretPushAccessInput> & { expiresAt?: string; clearExpiresAt?: boolean },
+  ) =>
     req<{ secret: Secret }>("PATCH", `/api/secrets/${id}`, input),
-  rotateSecret: (id: string) =>
-    req<{ secret: Secret; plaintext: string }>("POST", `/api/secrets/${id}/rotate`),
+  rotateSecret: (id: string, expiresAt?: string) =>
+    req<{ secret: Secret; plaintext: string }>(
+      "POST",
+      `/api/secrets/${id}/rotate`,
+      expiresAt ? { expiresAt } : {},
+    ),
   deleteSecret: (id: string) => req<{ ok: boolean }>("DELETE", `/api/secrets/${id}`),
 
   listUsers: () => req<{ users: User[] }>("GET", "/api/users"),
@@ -165,10 +279,62 @@ export const api = {
       "DELETE",
       `/api/manifest?repository=${encodeURIComponent(repository)}&tag=${encodeURIComponent(tag)}`,
     ),
+
+  listTagRules: () =>
+    req<{ rules: TagImmutabilityRule[] }>("GET", "/api/tag-immutability-rules"),
+  createTagRule: (input: { repositoryGlob: string; tagGlob: string }) =>
+    req<{ rule: TagImmutabilityRule }>("POST", "/api/tag-immutability-rules", input),
+  updateTagRule: (id: string, input: { repositoryGlob: string; tagGlob: string }) =>
+    req<{ rule: TagImmutabilityRule }>("PUT", `/api/tag-immutability-rules/${id}`, input),
+  deleteTagRule: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/tag-immutability-rules/${id}`),
+
+  getStorageUsage: () => req<StorageUsage>("GET", "/api/storage/usage"),
+  triggerGC: (dryRun: boolean, confirm?: string) =>
+    req<{ run: GCRun }>("POST", "/api/maintenance/gc", { dryRun, confirm }),
+  listGCRuns: (cursor = "", limit = 25) =>
+    req<{ runs: GCRun[]; nextCursor: string }>(
+      "GET",
+      `/api/maintenance/gc/runs?limit=${limit}&cursor=${encodeURIComponent(cursor)}`,
+    ),
+  getGCSettings: () => req<GCSettings>("GET", "/api/maintenance/gc/settings"),
+  updateGCSettings: (input: {
+    enabled: boolean;
+    dryRun: boolean;
+    intervalMinutes: number;
+    confirm?: string;
+  }) => req<GCSettings>("PUT", "/api/maintenance/gc/settings", input),
+
+  listWebhooks: () => req<{ endpoints: WebhookEndpoint[] }>("GET", "/api/webhooks"),
+  createWebhook: (input: WebhookInput) =>
+    req<{ endpoint: WebhookEndpoint; signingSecret: string }>("POST", "/api/webhooks", input),
+  updateWebhook: (id: string, input: WebhookInput) =>
+    req<{ endpoint: WebhookEndpoint }>("PUT", `/api/webhooks/${id}`, input),
+  deleteWebhook: (id: string) => req<{ ok: boolean }>("DELETE", `/api/webhooks/${id}`),
+  rotateWebhook: (id: string) =>
+    req<{ signingSecret: string }>("POST", `/api/webhooks/${id}/rotate`),
+  listWebhookDeliveries: (id: string, cursor = "", limit = 25) =>
+    req<{ deliveries: WebhookDelivery[]; nextCursor: string }>(
+      "GET",
+      `/api/webhooks/${id}/deliveries?limit=${limit}&cursor=${encodeURIComponent(cursor)}`,
+    ),
+
+  getScanSettings: () => req<ScanSettings>("GET", "/api/scan-settings"),
+  updateScanSettings: (input: { scanOnPush: boolean; timeoutSeconds: number }) =>
+    req<ScanSettings>("PUT", "/api/scan-settings", input),
+  triggerScan: (repository: string, reference: string) =>
+    req<{ scan: ArtifactScan }>("POST", "/api/scans", { repository, reference }),
+  listScans: (cursor = "", repository = "", limit = 25) =>
+    req<{ scans: ArtifactScan[]; nextCursor: string }>(
+      "GET",
+      `/api/scans?limit=${limit}&cursor=${encodeURIComponent(cursor)}&repository=${encodeURIComponent(repository)}`,
+    ),
+  getScan: (id: string) => req<{ scan: ArtifactScan }>("GET", `/api/scans/${id}`),
 };
 
 export function formatBytes(n: number): string {
-  if (!n) return "—";
+  if (!Number.isFinite(n)) return "—";
+  if (n === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   let v = n;

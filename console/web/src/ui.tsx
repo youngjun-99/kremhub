@@ -1,5 +1,5 @@
 // Shared UI primitives for the Dotgan registry control plane.
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useLang } from "./i18n";
 
 export function Modal({
@@ -13,28 +13,44 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const { t } = useLang();
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => {
+      (panelRef.current?.querySelector<HTMLElement>("[autofocus]") ??
+        panelRef.current?.querySelector<HTMLElement>("input, select, textarea, button, a[href]"))?.focus();
+    }, 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus();
+    };
   }, [onClose]);
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-slate-900/40 backdrop-blur-[2px] pt-[12vh]"
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 pt-[8vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <div
-        className={`panel reveal w-full ${wide ? "max-w-2xl" : "max-w-md"} border-line-hi shadow-xl`}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={`panel reveal mb-4 w-full ${wide ? "max-w-2xl" : "max-w-md"} border-line-hi shadow-xl`}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <span className="microlabel text-amber">{title}</span>
+          <span id={titleId} className="microlabel text-amber">{title}</span>
           {onClose && (
-            <button className="btn-ghost btn" onClick={onClose} aria-label="close">
+            <button type="button" className="btn-ghost btn" onClick={onClose} aria-label={t("close")}>
               ✕
             </button>
           )}
@@ -81,6 +97,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <button
+      type="button"
       className={`btn shrink-0 ${state === "copied" ? "border-ok! text-ok!" : ""} ${
         state === "failed" ? "border-danger! text-danger!" : ""
       }`}
@@ -197,7 +214,7 @@ export function Confirm({
 
   return (
     <>
-      <button className={`btn ${danger ? "btn-danger" : ""}`} onClick={() => setOpen(true)}>
+      <button type="button" className={`btn ${danger ? "btn-danger" : ""}`} onClick={() => setOpen(true)}>
         {action}
       </button>
       {open && (
@@ -207,7 +224,7 @@ export function Confirm({
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
-          <div className="panel reveal w-full max-w-sm p-6">
+          <div className="panel reveal w-full max-w-sm p-6" role="alertdialog" aria-modal="true">
             <div className="flex gap-3.5">
               <span
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${

@@ -185,6 +185,26 @@ func TestTrivyRunnerRequiresRegistryAndKeepsCredentialsOutOfArgumentsAndOutput(t
 	}
 }
 
+func TestScanSettingsExposeInsecureMode(t *testing.T) {
+	h, _ := testSecretHandler(t)
+	h.scans = &scanManager{runner: trivyRunner{path: "/usr/bin/trivy", registry: "registry.internal:5000", insecure: true}}
+	w := httptest.NewRecorder()
+	h.handleGetScanSettings(w, httptest.NewRequest(http.MethodGet, "/api/scan-settings", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var got struct {
+		Configured bool `json:"trivyConfigured"`
+		Insecure   bool `json:"trivyInsecure"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Configured || !got.Insecure {
+		t.Fatalf("scan settings=%+v", got)
+	}
+}
+
 func TestRecentUploadSafetyWindow(t *testing.T) {
 	root := t.TempDir()
 	upload := filepath.Join(root, "docker", "registry", "v2", "repositories", "r", "_uploads", "id", "data")

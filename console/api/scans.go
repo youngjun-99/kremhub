@@ -321,7 +321,7 @@ func (h *Handler) handleGetScanSettings(w http.ResponseWriter, r *http.Request) 
 	if raw, err := h.store.GetSetting(r.Context(), store.SettingScanTimeoutSeconds); err == nil {
 		timeout, _ = strconv.Atoi(raw)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"scanOnPush": enabled == "true", "timeoutSeconds": timeout, "maxConcurrency": 2, "trivyConfigured": h.scans != nil && h.scans.configured()})
+	writeJSON(w, http.StatusOK, map[string]any{"scanOnPush": enabled == "true", "timeoutSeconds": timeout, "maxConcurrency": 2, "trivyConfigured": h.scans != nil && h.scans.configured(), "trivyInsecure": h.scans != nil && h.scans.insecure()})
 }
 
 func (m *scanManager) configured() bool {
@@ -329,6 +329,11 @@ func (m *scanManager) configured() bool {
 		return runner.configured()
 	}
 	return m.runner != nil
+}
+
+func (m *scanManager) insecure() bool {
+	runner, ok := m.runner.(trivyRunner)
+	return ok && runner.insecure
 }
 func (h *Handler) handlePutScanSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
