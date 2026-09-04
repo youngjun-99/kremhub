@@ -6,7 +6,9 @@ the Docker push request path.
 
 ## Tag immutability
 
-Rules use Go path globs. Both the repository and tag glob must match. An
+Rules use path globs. `*`, `?`, and character classes match within one path
+segment; `**` as a complete segment matches zero or more segments, so
+`production/**` protects nested repositories. Both repository and tag globs must match. An
 existing matching tag cannot be overwritten or deleted, and a digest referenced
 by any matching tag cannot be deleted. Initial creation and digest pulls remain
 allowed. Repository deletion and retention also honor the rules.
@@ -99,8 +101,11 @@ explicitly sets `allowPrivate:true`.
 ## Trivy scanning and SBOM
 
 Scanning is optional and never blocks a push. Configure an operator-installed
-binary with `DOTGAN_TRIVY_PATH` and the registry host with
-`DOTGAN_SCAN_REGISTRY`. Dotgan never downloads a scanner at runtime. Following
+binary with `DOTGAN_TRIVY_PATH` and the registry `host[:port]` (without a scheme
+or path) with `DOTGAN_SCAN_REGISTRY`. Both are required, preventing an
+unqualified image name from falling through to Docker Hub. Dotgan passes its
+memory-only system credential through the scanner child environment, never
+through arguments or logs. Dotgan never downloads a scanner at runtime. Following
 the March 2026 compromised-release incident, use verified Trivy **0.74.0** (or a
 later version your security process has independently approved), never
 `latest`. Verify the release checksum/signature from the official release
@@ -119,6 +124,10 @@ At most two scanner processes run concurrently. Each uses
 high, medium, low, and unknown counts while durably retaining the raw JSON report
 and CycloneDX SBOM. Missing Trivy produces a clear failed scan record. Scanning
 does not block pulls.
+
+TLS verification remains enabled by default. For an explicitly trusted
+self-signed deployment, set `DOTGAN_TRIVY_INSECURE=true`; there is no automatic
+insecure loopback fallback.
 
 ## API compatibility
 

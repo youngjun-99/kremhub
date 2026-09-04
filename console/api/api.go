@@ -13,6 +13,7 @@ import (
 
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
+	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
 )
 
 // CookieName carries the console session JWT.
@@ -42,7 +43,12 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	}
 	h.jobs = newMaintenanceJobs(s, storageRoot)
 	h.webhooks = newWebhookManager(s)
-	h.scans = newScanManager(s, trivyRunner{path: os.Getenv("DOTGAN_TRIVY_PATH")})
+	systemUsername, systemPassword := dotganauth.SystemCredential()
+	h.scans = newScanManager(s, trivyRunner{
+		path: os.Getenv("DOTGAN_TRIVY_PATH"), registry: os.Getenv("DOTGAN_SCAN_REGISTRY"),
+		username: systemUsername, password: systemPassword,
+		insecure: strings.EqualFold(os.Getenv("DOTGAN_TRIVY_INSECURE"), "true"),
+	})
 
 	mux := http.NewServeMux()
 

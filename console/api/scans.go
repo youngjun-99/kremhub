@@ -26,13 +26,41 @@ type ScanResult struct {
 type ScanRunner interface {
 	Scan(context.Context, string) (ScanResult, error)
 }
-type trivyRunner struct{ path string }
+type trivyRunner struct {
+	path, registry, username, password string
+	insecure                           bool
+}
+
+func (t trivyRunner) configured() bool {
+	return t.path != "" && t.registry != "" && validScanRegistry(t.registry) == nil
+}
+
+func validScanRegistry(registry string) error {
+	if registry == "" {
+		return errors.New("DOTGAN_SCAN_REGISTRY is required")
+	}
+	if strings.Contains(registry, "://") || strings.ContainsAny(registry, "/@ \t\r\n") {
+		return errors.New("DOTGAN_SCAN_REGISTRY must be a registry host[:port] without scheme, path, or credentials")
+	}
+	return nil
+}
 
 func (t trivyRunner) Scan(ctx context.Context, target string) (ScanResult, error) {
 	if t.path == "" {
 		return ScanResult{}, errors.New("Trivy unavailable: configure DOTGAN_TRIVY_PATH with a verified operator-installed binary")
 	}
-	report, err := runScanCommand(ctx, t.path, []string{"image", "--quiet", "--format", "json", target})
+	registry := strings.TrimSuffix(strings.TrimSpace(t.registry), "/")
+	if err := validScanRegistry(registry); err != nil {
+		return ScanResult{}, fmt.Errorf("Trivy unavailable: %w", err)
+	}
+	qualifiedTarget := registry + "/" + target
+	credentialEnv := []string{"TRIVY_USERNAME=" + t.username, "TRIVY_PASSWORD=" + t.password}
+	baseArgs := []string{"image", "--quiet"}
+	if t.insecure {
+		baseArgs = append(baseArgs, "--insecure")
+	}
+	reportArgs := append(append([]string{}, baseArgs...), "--format", "json", "--", qualifiedTarget)
+	report, err := runScanCommand(ctx, t.path, reportArgs, credentialEnv)
 	if err != nil {
 		return ScanResult{}, err
 	}
@@ -63,15 +91,17 @@ func (t trivyRunner) Scan(ctx context.Context, target string) (ScanResult, error
 			}
 		}
 	}
-	sbom, err := runScanCommand(ctx, t.path, []string{"image", "--quiet", "--format", "cyclonedx", target})
+	sbomArgs := append(append([]string{}, baseArgs...), "--format", "cyclonedx", "--", qualifiedTarget)
+	sbom, err := runScanCommand(ctx, t.path, sbomArgs, credentialEnv)
 	if err != nil {
 		return ScanResult{}, fmt.Errorf("generate CycloneDX SBOM: %w", err)
 	}
 	result.SBOM = sbom
 	return result, nil
 }
-func runScanCommand(ctx context.Context, path string, args []string) ([]byte, error) {
+func runScanCommand(ctx context.Context, path string, args, environment []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = mergeEnvironment(os.Environ(), environment)
 	var out scanOutput
 	var stderr scanOutput
 	cmd.Stdout = &out
@@ -83,6 +113,23 @@ func runScanCommand(ctx context.Context, path string, args []string) ([]byte, er
 		return nil, errors.New("Trivy output exceeded 16 MiB")
 	}
 	return []byte(out.String()), nil
+}
+
+func mergeEnvironment(base, overrides []string) []string {
+	keys := map[string]bool{}
+	for _, value := range overrides {
+		if key, _, ok := strings.Cut(value, "="); ok {
+			keys[key] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, value := range base {
+		key, _, ok := strings.Cut(value, "=")
+		if !ok || !keys[key] {
+			out = append(out, value)
+		}
+	}
+	return append(out, overrides...)
 }
 
 type scanOutput struct {
@@ -202,7 +249,6 @@ func (m *scanManager) run(id string) {
 	registryevents.Emit(registryevents.Event{Type: "scan", Repository: x.Repository, Reference: x.Reference, Digest: x.Digest, Detail: x.Status})
 }
 func scanTarget(x *store.ArtifactScan) string {
-	host := strings.TrimSuffix(os.Getenv("DOTGAN_SCAN_REGISTRY"), "/")
 	ref := x.Reference
 	if x.Digest != "" {
 		ref = x.Digest
@@ -212,9 +258,6 @@ func scanTarget(x *store.ArtifactScan) string {
 		sep = "@"
 	}
 	target := x.Repository + sep + ref
-	if host != "" {
-		target = host + "/" + target
-	}
 	return target
 }
 
@@ -278,7 +321,14 @@ func (h *Handler) handleGetScanSettings(w http.ResponseWriter, r *http.Request) 
 	if raw, err := h.store.GetSetting(r.Context(), store.SettingScanTimeoutSeconds); err == nil {
 		timeout, _ = strconv.Atoi(raw)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"scanOnPush": enabled == "true", "timeoutSeconds": timeout, "maxConcurrency": 2, "trivyConfigured": os.Getenv("DOTGAN_TRIVY_PATH") != ""})
+	writeJSON(w, http.StatusOK, map[string]any{"scanOnPush": enabled == "true", "timeoutSeconds": timeout, "maxConcurrency": 2, "trivyConfigured": h.scans != nil && h.scans.configured()})
+}
+
+func (m *scanManager) configured() bool {
+	if runner, ok := m.runner.(interface{ configured() bool }); ok {
+		return runner.configured()
+	}
+	return m.runner != nil
 }
 func (h *Handler) handlePutScanSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {

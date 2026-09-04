@@ -24,10 +24,76 @@ func ValidateTagGlob(glob string) error {
 	if glob == "" || strings.Contains(glob, "\\") {
 		return errors.New("glob must be non-empty and use forward slashes")
 	}
-	if _, err := path.Match(glob, "validation"); err != nil {
-		return fmt.Errorf("invalid glob: %w", err)
+	if len(glob) > 512 {
+		return errors.New("glob must not exceed 512 characters")
+	}
+	segments := strings.Split(glob, "/")
+	if len(segments) > 128 {
+		return errors.New("glob must not exceed 128 path segments")
+	}
+	for _, segment := range segments {
+		if segment == "" {
+			return errors.New("glob must not contain empty path segments")
+		}
+		if segment == "**" {
+			continue
+		}
+		if strings.Contains(segment, "**") {
+			return errors.New("recursive wildcard ** must be a complete path segment")
+		}
+		if _, err := path.Match(segment, "validation"); err != nil {
+			return fmt.Errorf("invalid glob: %w", err)
+		}
 	}
 	return nil
+}
+
+// MatchTagGlob implements path-style globs with ** as a recursive whole-segment wildcard.
+func MatchTagGlob(glob, value string) (bool, error) {
+	if err := ValidateTagGlob(glob); err != nil {
+		return false, err
+	}
+	patterns, values := strings.Split(glob, "/"), strings.Split(value, "/")
+	type state struct{ pattern, value int }
+	memo, known := map[state]bool{}, map[state]bool{}
+	var match func(int, int) (bool, error)
+	match = func(pi, vi int) (bool, error) {
+		key := state{pi, vi}
+		if known[key] {
+			return memo[key], nil
+		}
+		known[key] = true
+		var result bool
+		if pi == len(patterns) {
+			result = vi == len(values)
+		} else if patterns[pi] == "**" {
+			zero, err := match(pi+1, vi)
+			if err != nil {
+				return false, err
+			}
+			result = zero
+			if !result && vi < len(values) {
+				result, err = match(pi, vi+1)
+				if err != nil {
+					return false, err
+				}
+			}
+		} else if vi < len(values) {
+			segmentMatch, err := path.Match(patterns[pi], values[vi])
+			if err != nil {
+				return false, err
+			}
+			if segmentMatch {
+				result, err = match(pi+1, vi+1)
+				if err != nil {
+					return false, err
+				}
+			}
+		}
+		memo[key] = result
+		return result, nil
+	}
+	return match(0, 0)
 }
 
 func (s *Store) CreateTagImmutabilityRule(ctx context.Context, rule *TagImmutabilityRule) error {
@@ -97,11 +163,11 @@ func (s *Store) IsTagImmutable(ctx context.Context, repository, tag string) (boo
 		return false, err
 	}
 	for _, rule := range rules {
-		repoMatch, err := path.Match(rule.RepositoryGlob, repository)
+		repoMatch, err := MatchTagGlob(rule.RepositoryGlob, repository)
 		if err != nil {
 			return false, err
 		}
-		tagMatch, err := path.Match(rule.TagGlob, tag)
+		tagMatch, err := MatchTagGlob(rule.TagGlob, tag)
 		if err != nil {
 			return false, err
 		}

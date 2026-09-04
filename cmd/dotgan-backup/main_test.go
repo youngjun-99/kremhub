@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -106,5 +107,62 @@ func TestSQLiteBackupRestoreRoundTrip(t *testing.T) {
 	}
 	if value != "original" {
 		t.Fatalf("restored database value=%q", value)
+	}
+}
+
+func TestManagedPathRejectsBroadAndAmbiguousTargets(t *testing.T) {
+	for _, value := range []string{".", string(filepath.Separator)} {
+		if _, err := validateManagedPath("path", value); err == nil {
+			t.Fatalf("unsafe path %q accepted", value)
+		}
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		if _, err := validateManagedPath("path", cwd); err == nil {
+			t.Fatal("current workspace accepted as managed target")
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if _, err := validateManagedPath("path", home); err == nil {
+			t.Fatal("home directory accepted as managed target")
+		}
+	}
+}
+
+func TestBackupRejectsDestinationNestedInStorage(t *testing.T) {
+	root := t.TempDir()
+	err := backup([]string{"--offline", "--storage-root", root, "--output", filepath.Join(root, "backup"), "--sqlite", filepath.Join(root, "console.db")})
+	if err == nil || !strings.Contains(err.Error(), "must not overlap") {
+		t.Fatalf("overlap error=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "backup")); !os.IsNotExist(err) {
+		t.Fatal("unsafe nested output was created")
+	}
+}
+
+func TestRestoreRejectsBackupNestedInStorageBeforeReadingIt(t *testing.T) {
+	root := t.TempDir()
+	err := restore([]string{"--offline", "--confirm", "RESTORE", "--storage-root", root, "--backup", filepath.Join(root, "backup"), "--sqlite", filepath.Join(root, "console.db")})
+	if err == nil || !strings.Contains(err.Error(), "must not overlap") {
+		t.Fatalf("overlap error=%v", err)
+	}
+}
+
+func TestRestoreRejectsSQLiteDestinationInsideBackup(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "storage")
+	backupPath := filepath.Join(parent, "backup")
+	err := restore([]string{"--offline", "--confirm", "RESTORE", "--storage-root", root, "--backup", backupPath, "--sqlite", filepath.Join(backupPath, "console.sqlite")})
+	if err == nil || !strings.Contains(err.Error(), "must not overlap") {
+		t.Fatalf("SQLite overlap error=%v", err)
+	}
+}
+
+func TestCopyTreeRejectsOverlappingSourceAndDestination(t *testing.T) {
+	root := t.TempDir()
+	if err := copyTree(root, filepath.Join(root, "nested")); err == nil {
+		t.Fatal("recursive copy target accepted")
+	}
+	if err := copyTree(filepath.Join(root, "nested"), root); err == nil {
+		t.Fatal("overlapping source target accepted")
 	}
 }

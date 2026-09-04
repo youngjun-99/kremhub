@@ -72,6 +72,27 @@ func backup(args []string) error {
 	if *out == "" || *root == "" {
 		return errors.New("--output and --storage-root are required")
 	}
+	rootPath, err := validateManagedPath("--storage-root", *root)
+	if err != nil {
+		return err
+	}
+	outputPath, err := validateManagedPath("--output", *out)
+	if err != nil {
+		return err
+	}
+	if overlap, err := pathsOverlap(rootPath, outputPath); err != nil {
+		return err
+	} else if overlap {
+		return errors.New("--output and --storage-root must not overlap")
+	}
+	*root, *out = rootPath, outputPath
+	if *sqlitePath != "" {
+		path, err := validateAbsolutePath("--sqlite", *sqlitePath)
+		if err != nil {
+			return err
+		}
+		*sqlitePath = path
+	}
 	if _, err := os.Stat(*out); !os.IsNotExist(err) {
 		return errors.New("output already exists")
 	}
@@ -178,6 +199,41 @@ func restore(args []string) error {
 	}
 	if *dir == "" || *root == "" {
 		return errors.New("--backup and --storage-root are required")
+	}
+	rootPath, err := validateManagedPath("--storage-root", *root)
+	if err != nil {
+		return err
+	}
+	backupPath, err := validateManagedPath("--backup", *dir)
+	if err != nil {
+		return err
+	}
+	if overlap, err := pathsOverlap(rootPath, backupPath); err != nil {
+		return err
+	} else if overlap {
+		return errors.New("--backup and --storage-root must not overlap")
+	}
+	*root, *dir = rootPath, backupPath
+	if *sqlitePath != "" {
+		path, err := validateAbsolutePath("--sqlite", *sqlitePath)
+		if err != nil {
+			return err
+		}
+		*sqlitePath = path
+		if overlap, err := pathsOverlap(*dir, *sqlitePath); err != nil {
+			return err
+		} else if overlap {
+			return errors.New("--sqlite restore destination and --backup must not overlap")
+		}
+	}
+	stagedPath, err := canonicalPath(*root + ".restore-tmp")
+	if err != nil {
+		return err
+	}
+	if overlap, err := pathsOverlap(stagedPath, *dir); err != nil {
+		return err
+	} else if overlap {
+		return errors.New("restore staging path and --backup must not overlap")
 	}
 	if err := verifyBackup(*dir); err != nil {
 		return err
@@ -310,6 +366,13 @@ func verifySQLite(path string) error {
 
 func copyTree(src, dst string) error { return copyTreeExcept(src, dst, nil) }
 func copyTreeExcept(src, dst string, excludes map[string]bool) error {
+	overlap, err := pathsOverlap(src, dst)
+	if err != nil {
+		return err
+	}
+	if overlap {
+		return errors.New("copy source and destination must not overlap")
+	}
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -361,7 +424,110 @@ func pathWithin(parent, child string) (bool, error) {
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
 }
+
+func validateManagedPath(label, value string) (string, error) {
+	path, err := validateAbsolutePath(label, value)
+	if err != nil {
+		return "", err
+	}
+	if path == string(filepath.Separator) {
+		return "", fmt.Errorf("%s must not be the filesystem root", label)
+	}
+	protected := []string{}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		protected = append(protected, home)
+	}
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		protected = append(protected, cwd)
+	}
+	for _, base := range protected {
+		base, err = canonicalPath(base)
+		if err != nil {
+			continue
+		}
+		contains, err := pathWithin(path, base)
+		if err != nil {
+			return "", err
+		}
+		if contains {
+			return "", fmt.Errorf("%s is too broad and contains protected path %s", label, base)
+		}
+	}
+	return path, nil
+}
+
+func validateAbsolutePath(label, value string) (string, error) {
+	if value == "" {
+		return "", fmt.Errorf("%s is required", label)
+	}
+	if !filepath.IsAbs(value) {
+		return "", fmt.Errorf("%s must be an absolute path", label)
+	}
+	return canonicalPath(value)
+}
+
+func canonicalPath(value string) (string, error) {
+	abs, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	probe := abs
+	var suffix []string
+	for {
+		if _, err := os.Lstat(probe); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			break
+		}
+		suffix = append([]string{filepath.Base(probe)}, suffix...)
+		probe = parent
+	}
+	resolved, err := filepath.EvalSymlinks(probe)
+	if err != nil {
+		return "", err
+	}
+	for _, element := range suffix {
+		resolved = filepath.Join(resolved, element)
+	}
+	return filepath.Clean(resolved), nil
+}
+
+func pathsOverlap(a, b string) (bool, error) {
+	a, err := canonicalPath(a)
+	if err != nil {
+		return false, err
+	}
+	b, err = canonicalPath(b)
+	if err != nil {
+		return false, err
+	}
+	aContainsB, err := pathWithin(a, b)
+	if err != nil {
+		return false, err
+	}
+	bContainsA, err := pathWithin(b, a)
+	if err != nil {
+		return false, err
+	}
+	return aContainsB || bContainsA, nil
+}
 func copyFile(src, dst string, mode fs.FileMode) error {
+	srcPath, err := canonicalPath(src)
+	if err != nil {
+		return err
+	}
+	dstPath, err := canonicalPath(dst)
+	if err != nil {
+		return err
+	}
+	if srcPath == dstPath {
+		return errors.New("copy source and destination must differ")
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 		return err
 	}

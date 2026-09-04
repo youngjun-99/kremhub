@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,34 @@ import (
 
 	"github.com/distribution/distribution/v3/console/store"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("DOTGAN_TRIVY_TEST_HELPER") == "1" {
+		username, password := os.Getenv("TRIVY_USERNAME"), os.Getenv("TRIVY_PASSWORD")
+		if username == "" || password == "" {
+			os.Exit(41)
+		}
+		format := ""
+		for i, arg := range os.Args {
+			if strings.Contains(arg, username) || strings.Contains(arg, password) {
+				os.Exit(42)
+			}
+			if arg == "--insecure" {
+				os.Exit(43)
+			}
+			if arg == "--format" && i+1 < len(os.Args) {
+				format = os.Args[i+1]
+			}
+		}
+		if format == "cyclonedx" {
+			_, _ = fmt.Fprint(os.Stdout, `{"bomFormat":"CycloneDX"}`)
+		} else {
+			_, _ = fmt.Fprint(os.Stdout, `{"Results":[{"Vulnerabilities":[{"Severity":"HIGH"}]}]}`)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 func TestTagRuleAPI(t *testing.T) {
 	h, s := testSecretHandler(t)
@@ -121,6 +150,39 @@ func TestFakeScanRunnerIntegration(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("scan did not finish")
+}
+
+func TestTrivyRunnerRequiresRegistryAndKeepsCredentialsOutOfArgumentsAndOutput(t *testing.T) {
+	username, err := generateSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, err := generateSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := trivyRunner{path: os.Args[0], username: username, password: password}
+	_, err = missing.Scan(context.Background(), "org/app:v1")
+	if err == nil || !strings.Contains(err.Error(), "DOTGAN_SCAN_REGISTRY") {
+		t.Fatalf("missing-registry error=%v", err)
+	}
+	if strings.Contains(err.Error(), username) || strings.Contains(err.Error(), password) {
+		t.Fatal("missing-registry error exposed credentials")
+	}
+
+	t.Setenv("DOTGAN_TRIVY_TEST_HELPER", "1")
+	runner := trivyRunner{path: os.Args[0], registry: "registry.internal:5000", username: username, password: password}
+	result, err := runner.Scan(context.Background(), "org/app:v1")
+	if err != nil {
+		t.Fatalf("helper scan: %v", err)
+	}
+	if result.High != 1 || len(result.SBOM) == 0 {
+		t.Fatalf("unexpected scan result: high=%d sbom=%d", result.High, len(result.SBOM))
+	}
+	combined := string(result.Report) + string(result.SBOM)
+	if strings.Contains(combined, username) || strings.Contains(combined, password) {
+		t.Fatal("scan output exposed credentials")
+	}
 }
 
 func TestRecentUploadSafetyWindow(t *testing.T) {

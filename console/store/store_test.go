@@ -66,6 +66,27 @@ func TestTagImmutabilityRules(t *testing.T) {
 	}
 }
 
+func TestRecursiveTagGlob(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, value string
+		want           bool
+	}{
+		{"org/**/service", "org/service", true},
+		{"org/**/service", "org/team/platform/service", true},
+		{"org/*/service", "org/team/platform/service", false},
+		{"org/*/service", "org/team/service", true},
+		{"**", "org/team/service", true},
+	} {
+		got, err := MatchTagGlob(tc.pattern, tc.value)
+		if err != nil || got != tc.want {
+			t.Fatalf("MatchTagGlob(%q,%q)=%t,%v want %t", tc.pattern, tc.value, got, err, tc.want)
+		}
+	}
+	if _, err := MatchTagGlob("org/**suffix", "org/x"); err == nil {
+		t.Fatal("partial recursive wildcard accepted")
+	}
+}
+
 func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
 	s := testStore(t)
 	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan"} {
@@ -92,6 +113,28 @@ func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
 		if !columns["created_at"] || !columns["updated_at"] {
 			t.Fatalf("%s missing NOT NULL timestamps: %v", table, columns)
 		}
+	}
+}
+
+func TestOperationalMigrationConstraints(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	rule := &TagImmutabilityRule{RepositoryGlob: "prod/**", TagGlob: "v*"}
+	if err := s.CreateTagImmutabilityRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTagImmutabilityRule(ctx, &TagImmutabilityRule{RepositoryGlob: rule.RepositoryGlob, TagGlob: rule.TagGlob}); err == nil {
+		t.Fatal("duplicate immutability rule accepted")
+	}
+	if _, err := s.exec(ctx, `INSERT INTO garbage_collection_run (id,status,dry_run,created_at,updated_at) VALUES (?,?,?,?,?)`, "bad-gc", "unknown", true, now, now); err == nil {
+		t.Fatal("invalid GC status accepted")
+	}
+	if _, err := s.exec(ctx, `INSERT INTO webhook_endpoint (id,name,url,events,signing_secret,enabled,allow_private,timeout_seconds,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`, "bad-hook", "hook", "https://example.test", "push", "x", true, false, 0, now, now); err == nil {
+		t.Fatal("invalid webhook timeout accepted")
+	}
+	if _, err := s.exec(ctx, `INSERT INTO artifact_scan (id,repository,reference,status,critical_count,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`, "bad-scan", "org/app", "v1", "queued", -1, now, now); err == nil {
+		t.Fatal("negative scan count accepted")
 	}
 }
 

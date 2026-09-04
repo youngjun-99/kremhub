@@ -149,6 +149,7 @@ For UI work run `cd console/web && npm run dev` — vite proxies `/api` to `:500
 | `DOTGAN_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
 | `DOTGAN_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
 | `DOTGAN_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
+| `DOTGAN_TRIVY_INSECURE` | explicitly allow Trivy to use an untrusted registry TLS certificate | `false` |
 
 The `REGISTRY_*` prefix is consumed by the upstream configuration parser, hence `DOTGAN_*`.
 
