@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/internal/registryevents"
 	"github.com/sirupsen/logrus"
 )
@@ -187,11 +188,30 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		if img.isLatest {
 			continue // never delete what `latest` points at
 		}
+		immutable := false
+		for _, tag := range img.tags {
+			protected, err := h.store.IsTagImmutable(context.Background(), repo, tag)
+			if err != nil {
+				return deleted, fmt.Errorf("check immutable tag %s:%s: %w", repo, tag, err)
+			}
+			if protected {
+				immutable = true
+				break
+			}
+		}
+		if immutable {
+			continue
+		}
 		if err := h.registry.deleteDigest(repo, img.digest); err != nil {
 			logrus.Warnf("dotgan: retention delete %s@%s: %v", repo, img.digest, err)
 			continue
 		}
 		deleted++
+		_ = h.store.CreateAuditLog(context.Background(), &store.AuditLog{
+			Source: store.AuditSourceConsole, Actor: "system:legacy-retention", Action: "retention_manifest_delete",
+			Detail:           fmt.Sprintf("legacy image limit=%d digest=%s tags=%v", limit, img.digest, img.tags),
+			TargetRepository: repo, Outcome: "success",
+		})
 		registryevents.Emit(registryevents.Event{Type: "retention", Repository: repo, Digest: img.digest, Detail: "deleted"})
 		remaining--
 		logrus.Infof("dotgan: retention removed %s@%s (tags %v, limit %d)", repo, img.digest[:19], img.tags, limit)

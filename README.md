@@ -74,6 +74,8 @@ sequenceDiagram
 | registry secret | `registry_credential` | generated, shown once, bcrypt | `docker login` (CI, deploy hosts) |
 | console operator | `console_user` | operator-chosen, bcrypt | console UI login |
 
+- Console roles are exactly `Admin` and `Developer`. Dotgan intentionally has no Guest
+  role and no public self-registration; an Admin creates every operator account.
 - Registry auth is a custom `AccessController` (`registry/auth/dotgan`) registered in place
   of htpasswd. Creating/deleting/rotating a secret takes effect **immediately, without a
   restart** — the console flushes the in-process verify cache directly.
@@ -311,6 +313,8 @@ sequenceDiagram
 | registry secret | `registry_credential` | 서버 생성, 1회 노출, bcrypt | `docker login` (CI·배포 호스트) |
 | 콘솔 operator | `console_user` | 운영자가 직접 지정, bcrypt | 콘솔 UI 로그인 |
 
+- 콘솔 역할은 `Admin`, `Developer` 두 개뿐이다. Guest 역할과 공개 가입은 의도적으로
+  제공하지 않으며, 모든 운영자 계정은 Admin이 생성한다.
 - registry 인증은 커스텀 `AccessController`(`registry/auth/dotgan`)가 처리한다.
   htpasswd 자리에 등록되며, 계정 생성/삭제/rotate가 **재시작 없이 즉시 반영**된다
   (콘솔이 같은 프로세스의 검증 캐시를 직접 비운다).

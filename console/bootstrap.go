@@ -48,6 +48,7 @@ func bootstrapAdmin(ctx context.Context, s *store.Store) error {
 	if err := s.CreateUser(ctx, &store.ConsoleUser{
 		Username:           username,
 		DisplayName:        "Administrator",
+		Role:               store.RoleAdmin,
 		PasswordHash:       string(hash),
 		MustChangePassword: defaulted,
 	}); err != nil {

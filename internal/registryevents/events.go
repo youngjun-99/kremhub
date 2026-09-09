@@ -2,14 +2,18 @@
 // mutation handlers to optional console background integrations.
 package registryevents
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 type Event struct {
-	Type       string `json:"type"`
-	Repository string `json:"repository,omitempty"`
-	Reference  string `json:"reference,omitempty"`
-	Digest     string `json:"digest,omitempty"`
-	Detail     string `json:"detail,omitempty"`
+	Type       string    `json:"type"`
+	Repository string    `json:"repository,omitempty"`
+	Reference  string    `json:"reference,omitempty"`
+	Digest     string    `json:"digest,omitempty"`
+	Detail     string    `json:"detail,omitempty"`
+	OccurredAt time.Time `json:"occurredAt"`
 }
 
 var dispatcher struct {
@@ -24,6 +28,9 @@ func Register(fn func(Event)) {
 }
 
 func Emit(event Event) {
+	if event.OccurredAt.IsZero() {
+		event.OccurredAt = time.Now().UTC()
+	}
 	dispatcher.RLock()
 	fns := append([]func(Event){}, dispatcher.fns...)
 	dispatcher.RUnlock()

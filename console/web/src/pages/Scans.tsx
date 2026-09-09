@@ -5,6 +5,7 @@ import {
   formatDate,
   formatWhen,
   type ArtifactScan,
+  type Role,
   type ScanSettings,
 } from "../api";
 import { useLang } from "../i18n";
@@ -129,7 +130,7 @@ function Severity({
   );
 }
 
-export function Scans() {
+export function Scans({ role = "admin" }: { role?: Role }) {
   const { t } = useLang();
   const [settings, setSettings] = useState<ScanSettings | null>(null);
   const [scans, setScans] = useState<ArtifactScan[]>([]);
@@ -213,7 +214,7 @@ export function Scans() {
           </p>
         </div>
       )}
-      {settings && (
+      {settings && role === "admin" && (
         <form
           className="panel p-5"
           onSubmit={async (e) => {

@@ -33,9 +33,13 @@ func (s PushScope) Valid() bool {
 type RegistryCredential struct {
 	ID               string
 	Username         string
+	Name             string
 	Description      string
+	CredentialType   string
 	PasswordHash     string
 	CanPull          bool
+	PullScope        PushScope
+	PullRepositories []string
 	CanPush          bool
 	PushScope        PushScope
 	PushRepositories []string
@@ -56,14 +60,14 @@ func (c *RegistryCredential) Expired(at time.Time) bool {
 	return c.ExpiresAt != nil && !at.Before(*c.ExpiresAt)
 }
 
-const credentialColumns = `id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at`
+const credentialColumns = `id, username, name, description, credential_type, password_hash, can_pull, pull_scope, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at`
 
 func scanCredential(row interface{ Scan(...any) error }) (*RegistryCredential, error) {
 	var (
 		c                                                       RegistryCredential
 		disabledAt, expiresAt, lastUsedAt, createdAt, updatedAt timestamp
 	)
-	if err := row.Scan(&c.ID, &c.Username, &c.Description, &c.PasswordHash, &c.CanPull, &c.CanPush, &c.PushScope,
+	if err := row.Scan(&c.ID, &c.Username, &c.Name, &c.Description, &c.CredentialType, &c.PasswordHash, &c.CanPull, &c.PullScope, &c.CanPush, &c.PushScope,
 		&c.Scope, &c.IsSystem, &disabledAt, &expiresAt, &lastUsedAt, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -86,6 +90,15 @@ func (s *Store) CreateCredential(ctx context.Context, c *RegistryCredential) err
 	if c.Scope == "" {
 		c.Scope = "*"
 	}
+	if c.Name == "" {
+		c.Name = c.Username
+	}
+	if c.CredentialType == "" {
+		c.CredentialType = "secret"
+	}
+	if c.PullScope == "" {
+		c.PullScope = PushScopeAll
+	}
 	if c.PushScope == "" {
 		if c.CanPush {
 			c.PushScope = PushScopeAll
@@ -98,7 +111,12 @@ func (s *Store) CreateCredential(ctx context.Context, c *RegistryCredential) err
 		return err
 	}
 	c.PushRepositories = repositories
-	c.CanPull = true
+	pullRepositories, err := validatePushAccess(c.PullScope, c.PullRepositories)
+	if err != nil {
+		return err
+	}
+	c.PullRepositories = pullRepositories
+	c.CanPull = c.PullScope != PushScopeNone
 	c.CanPush = c.PushScope != PushScopeNone
 	c.CreatedAt = utcNow()
 	c.UpdatedAt = c.CreatedAt
@@ -108,13 +126,16 @@ func (s *Store) CreateCredential(ctx context.Context, c *RegistryCredential) err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO registry_credential
-		(id, username, description, password_hash, can_pull, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-		c.ID, c.Username, c.Description, c.PasswordHash, c.CanPull, c.CanPush, c.PushScope, c.Scope, c.IsSystem,
+		(id, username, name, description, credential_type, password_hash, can_pull, pull_scope, can_push, push_scope, scope, is_system, disabled_at, expires_at, last_used_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		c.ID, c.Username, c.Name, c.Description, c.CredentialType, c.PasswordHash, c.CanPull, c.PullScope, c.CanPush, c.PushScope, c.Scope, c.IsSystem,
 		nullTime(c.DisabledAt), nullTime(c.ExpiresAt), nullTime(c.LastUsedAt), c.CreatedAt, c.UpdatedAt); err != nil {
 		return err
 	}
 	if err := s.insertPushRepositories(ctx, tx, c.ID, repositories, c.CreatedAt); err != nil {
+		return err
+	}
+	if err := s.insertPullRepositories(ctx, tx, c.ID, pullRepositories, c.CreatedAt); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -143,6 +164,9 @@ func (s *Store) getCredential(ctx context.Context, query string, arg any) (*Regi
 	if err := s.loadPushRepositories(ctx, tx, c); err != nil {
 		return nil, err
 	}
+	if err := s.loadPullRepositories(ctx, tx, c); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -157,7 +181,7 @@ func (s *Store) ListCredentials(ctx context.Context) ([]*RegistryCredential, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, s.rebind(`SELECT `+credentialColumns+` FROM registry_credential
-		WHERE is_system = ? ORDER BY created_at DESC`), false)
+		WHERE is_system = ? AND credential_type = ? ORDER BY created_at DESC`), false, "secret")
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +203,47 @@ func (s *Store) ListCredentials(ctx context.Context) ([]*RegistryCredential, err
 	}
 	for _, c := range out {
 		if err := s.loadPushRepositories(ctx, tx, c); err != nil {
+			return nil, err
+		}
+		if err := s.loadPullRepositories(ctx, tx, c); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListRobots returns all robot credentials, newest first.
+func (s *Store) ListRobots(ctx context.Context) ([]*RegistryCredential, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, s.rebind(`SELECT `+credentialColumns+` FROM registry_credential
+		WHERE credential_type = ? ORDER BY created_at DESC`), "robot")
+	if err != nil {
+		return nil, err
+	}
+	var out []*RegistryCredential
+	for rows.Next() {
+		c, err := scanCredential(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		if err := s.loadPushRepositories(ctx, tx, c); err != nil {
+			return nil, err
+		}
+		if err := s.loadPullRepositories(ctx, tx, c); err != nil {
 			return nil, err
 		}
 	}
@@ -342,6 +407,17 @@ func (s *Store) insertPushRepositories(ctx context.Context, tx *sql.Tx, credenti
 	return nil
 }
 
+func (s *Store) insertPullRepositories(ctx context.Context, tx *sql.Tx, credentialID string, repositories []string, now time.Time) error {
+	for _, repository := range repositories {
+		if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO credential_pull_repository
+			(credential_id, repository, created_at, updated_at) VALUES (?, ?, ?, ?)`),
+			credentialID, repository, now, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) loadPushRepositories(ctx context.Context, tx *sql.Tx, c *RegistryCredential) error {
 	rows, err := tx.QueryContext(ctx, s.rebind(`SELECT repository FROM credential_push_repository
 		WHERE credential_id = ? ORDER BY repository`), c.ID)
@@ -358,6 +434,63 @@ func (s *Store) loadPushRepositories(ctx context.Context, tx *sql.Tx, c *Registr
 		c.PushRepositories = append(c.PushRepositories, repository)
 	}
 	return rows.Err()
+}
+
+func (s *Store) loadPullRepositories(ctx context.Context, tx *sql.Tx, c *RegistryCredential) error {
+	rows, err := tx.QueryContext(ctx, s.rebind(`SELECT repository FROM credential_pull_repository
+		WHERE credential_id = ? ORDER BY repository`), c.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	c.PullRepositories = []string{}
+	for rows.Next() {
+		var repository string
+		if err := rows.Scan(&repository); err != nil {
+			return err
+		}
+		c.PullRepositories = append(c.PullRepositories, repository)
+	}
+	return rows.Err()
+}
+
+// UpdateRobot replaces mutable robot metadata and both repository scopes.
+func (s *Store) UpdateRobot(ctx context.Context, c *RegistryCredential) error {
+	pullRepositories, err := validatePushAccess(c.PullScope, c.PullRepositories)
+	if err != nil {
+		return err
+	}
+	pushRepositories, err := validatePushAccess(c.PushScope, c.PushRepositories)
+	if err != nil {
+		return err
+	}
+	now := utcNow()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, s.rebind(`UPDATE registry_credential SET description = ?, can_pull = ?, pull_scope = ?, can_push = ?, push_scope = ?, disabled_at = ?, expires_at = ?, updated_at = ? WHERE id = ? AND credential_type = ?`),
+		c.Description, c.PullScope != PushScopeNone, c.PullScope, c.PushScope != PushScopeNone, c.PushScope,
+		nullTime(c.DisabledAt), nullTime(c.ExpiresAt), now, c.ID, "robot")
+	if err != nil {
+		return err
+	}
+	if err := requireRowAffected(res); err != nil {
+		return err
+	}
+	for _, table := range []string{"credential_pull_repository", "credential_push_repository"} {
+		if _, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM `+table+` WHERE credential_id = ?`), c.ID); err != nil {
+			return err
+		}
+	}
+	if err := s.insertPullRepositories(ctx, tx, c.ID, pullRepositories, now); err != nil {
+		return err
+	}
+	if err := s.insertPushRepositories(ctx, tx, c.ID, pushRepositories, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetCredentialDisabled toggles the disabled flag on a credential.

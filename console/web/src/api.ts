@@ -46,11 +46,15 @@ async function req<T>(
 export interface User {
   id: string;
   username: string;
+  email: string;
   displayName: string;
+  role: Role;
   mustChangePassword: boolean;
   createdAt: string;
   passwordChangedAt: string;
 }
+
+export type Role = "admin" | "developer";
 
 export interface Secret {
   id: string;
@@ -81,11 +85,53 @@ export interface TagImmutabilityRule {
   updatedAt: string;
 }
 
+export interface TagRetentionRule {
+  id: string;
+  repository: string;
+  keepCount: number;
+  preserveRegex: string;
+  untaggedDays: number;
+  enabled: boolean;
+  previewedAt: string | null;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RetentionDecision {
+  repository: string;
+  action: "untag" | "delete_manifest";
+  tag?: string;
+  digest: string;
+  pushedAt?: string;
+  unreferencedAt?: string;
+  reason: string;
+  protected: boolean;
+  protectionReason?: string;
+}
+
+export interface RetentionResult {
+  ruleId: string;
+  dryRun: boolean;
+  deleted: number;
+  decisions: RetentionDecision[];
+}
+
 export interface StorageUsage {
   physicalStoredBytes: number;
   logicalReferencedBytes: number;
   repositoryLogicalBytes: Record<string, number>;
   note: string;
+}
+
+export interface RepositoryQuota {
+  repository: string;
+  limitBytes: number;
+  usedBytes: number;
+  reservedBytes: number;
+  initializedAt: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface GCRun {
@@ -207,6 +253,23 @@ export interface LogEntry {
   action: string;
   detail: string;
   ip: string;
+  targetRepository: string;
+  outcome: string;
+  createdAt: string;
+}
+
+export interface Robot {
+  id: string;
+  name: string;
+  username: string;
+  description: string;
+  enabled: boolean;
+  pullScope: PushScope;
+  pullRepositories: string[];
+  pushScope: PushScope;
+  pushRepositories: string[];
+  expiresAt: string | null;
+  lastUsedAt: string | null;
   createdAt: string;
 }
 
@@ -225,7 +288,6 @@ export const api = {
     req<{ user: User }>("POST", "/api/auth/login", { username, password }),
   logout: () => req<{ ok: boolean }>("POST", "/api/auth/logout"),
   me: () => req<{ user: User }>("GET", "/api/auth/me"),
-
   listSecrets: () => req<{ secrets: Secret[] }>("GET", "/api/secrets"),
   createSecret: (
     input: {
@@ -254,9 +316,13 @@ export const api = {
   listUsers: () => req<{ users: User[] }>("GET", "/api/users"),
   createUser: (input: {
     username: string;
+    email?: string;
     displayName: string;
     password: string;
+    role: Role;
   }) => req<{ user: User }>("POST", "/api/users", input),
+  updateUser: (id: string, input: { displayName?: string; role?: Role }) =>
+    req<{ user: User }>("PATCH", `/api/users/${id}`, input),
   deleteUser: (id: string) =>
     req<{ ok: boolean }>("DELETE", `/api/users/${id}`),
   updateMe: (input: { username?: string; displayName?: string }) =>
@@ -277,8 +343,57 @@ export const api = {
     logRetentionDays?: number;
     repoMaxImages?: number;
   }) => req<Settings>("PUT", "/api/settings", input),
-  listLogs: (limit = 200) =>
-    req<{ logs: LogEntry[] }>("GET", `/api/logs?limit=${limit}`),
+  listLogs: (
+    filters: {
+      actor?: string;
+      action?: string;
+      targetRepository?: string;
+      outcome?: string;
+      from?: string;
+      to?: string;
+      cursor?: string;
+      limit?: number;
+    } = {},
+  ) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(key, String(value));
+    }
+    params.set("limit", String(filters.limit ?? 100));
+    return req<{ logs: LogEntry[]; nextCursor: string }>(
+      "GET",
+      `/api/logs?${params}`,
+    );
+  },
+
+  listRobots: () => req<{ robots: Robot[] }>("GET", "/api/robots"),
+  createRobot: (input: {
+    name: string;
+    description: string;
+    enabled: boolean;
+    expiresAt?: string;
+    pullScope: PushScope;
+    pullRepositories: string[];
+    pushScope: PushScope;
+    pushRepositories: string[];
+  }) => req<{ robot: Robot; token: string }>("POST", "/api/robots", input),
+  updateRobot: (
+    id: string,
+    input: Partial<{
+      description: string;
+      enabled: boolean;
+      expiresAt: string;
+      clearExpiresAt: boolean;
+      pullScope: PushScope;
+      pullRepositories: string[];
+      pushScope: PushScope;
+      pushRepositories: string[];
+    }>,
+  ) => req<{ robot: Robot }>("PATCH", `/api/robots/${id}`, input),
+  rotateRobot: (id: string) =>
+    req<{ robot: Robot; token: string }>("POST", `/api/robots/${id}/rotate`),
+  deleteRobot: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/robots/${id}`),
 
   listRepositories: () =>
     req<{ repositories: string[] }>("GET", "/api/repositories"),
@@ -338,7 +453,54 @@ export const api = {
   deleteTagRule: (id: string) =>
     req<{ ok: boolean }>("DELETE", `/api/tag-immutability-rules/${id}`),
 
+  listTagRetentionRules: () =>
+    req<{ rules: TagRetentionRule[] }>("GET", "/api/tag-retention-rules"),
+  createTagRetentionRule: (input: {
+    repository: string;
+    keepCount: number;
+    preserveRegex: string;
+    untaggedDays: number;
+    enabled: boolean;
+  }) =>
+    req<{ rule: TagRetentionRule }>("POST", "/api/tag-retention-rules", input),
+  updateTagRetentionRule: (
+    id: string,
+    input: {
+      repository: string;
+      keepCount: number;
+      preserveRegex: string;
+      untaggedDays: number;
+      enabled: boolean;
+    },
+  ) =>
+    req<{ rule: TagRetentionRule }>(
+      "PUT",
+      `/api/tag-retention-rules/${id}`,
+      input,
+    ),
+  deleteTagRetentionRule: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/tag-retention-rules/${id}`),
+  previewTagRetentionRule: (id: string) =>
+    req<RetentionResult>("POST", `/api/tag-retention-rules/${id}/dry-run`),
+  runTagRetentionRule: (id: string) =>
+    req<RetentionResult>("POST", `/api/tag-retention-rules/${id}/run`, {
+      confirm: "DELETE_RETENTION_CANDIDATES",
+    }),
+
   getStorageUsage: () => req<StorageUsage>("GET", "/api/storage/usage"),
+  listRepositoryQuotas: () =>
+    req<{ quotas: RepositoryQuota[] }>("GET", "/api/repository-quotas"),
+  setRepositoryQuota: (repository: string, limitBytes: number) =>
+    req<{ quota: RepositoryQuota }>(
+      "PUT",
+      `/api/repository-quota?repository=${encodeURIComponent(repository)}`,
+      { limitBytes },
+    ),
+  deleteRepositoryQuota: (repository: string) =>
+    req<{ ok: boolean }>(
+      "DELETE",
+      `/api/repository-quota?repository=${encodeURIComponent(repository)}`,
+    ),
   triggerGC: (dryRun: boolean, confirm?: string) =>
     req<{ run: GCRun }>("POST", "/api/maintenance/gc", { dryRun, confirm }),
   listGCRuns: (cursor = "", limit = 25) =>

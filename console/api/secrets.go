@@ -140,6 +140,10 @@ func (h *Handler) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "username already exists")
 		return
 	}
+	if _, err := h.store.GetUserByUsername(r.Context(), req.Username); err == nil {
+		writeError(w, http.StatusConflict, "username already exists")
+		return
+	}
 	pushScope, pushRepositories, err := req.secretAccessRequest.resolve(store.PushScopeNone)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

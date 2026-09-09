@@ -7,12 +7,144 @@ import {
   formatWhen,
   type GCRun,
   type GCSettings,
+  type RepositoryQuota,
   type StorageUsage,
 } from "../api";
 import { useLang } from "../i18n";
-import { ErrorLine, Field, Loading, Modal, Toggle } from "../ui";
+import { Confirm, ErrorLine, Field, Loading, Modal, Toggle } from "../ui";
 
 const GC_CONFIRM = "DELETE_UNREFERENCED_BLOBS";
+
+function QuotaPanel() {
+  const { t } = useLang();
+  const [quotas, setQuotas] = useState<RepositoryQuota[]>([]);
+  const [repository, setRepository] = useState("");
+  const [limitMiB, setLimitMiB] = useState("1024");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await api.listRepositoryQuotas();
+      setQuotas(result.quotas);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const parsedMiB = Number(limitMiB);
+  const valid =
+    repository.trim() !== "" &&
+    Number.isFinite(parsedMiB) &&
+    parsedMiB > 0;
+  return (
+    <section>
+      <h3 className="mb-1 text-base font-semibold">{t("repositoryQuotas")}</h3>
+      <p className="mb-3 text-xs text-faint">{t("repositoryQuotasHint")}</p>
+      <ErrorLine error={error} />
+      <form
+        className="panel mb-3 grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!valid) return;
+          setBusy(true);
+          setError(null);
+          try {
+            await api.setRepositoryQuota(
+              repository.trim(),
+              Math.round(parsedMiB * 1024 * 1024),
+            );
+            setRepository("");
+            await load();
+          } catch (e) {
+            setError(e instanceof ApiError ? e.message : String(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label={t("repository")} hint={t("quotaRepositoryHint")}>
+          <input
+            className="field"
+            value={repository}
+            onChange={(event) => setRepository(event.target.value)}
+            placeholder="org/team/image"
+          />
+        </Field>
+        <Field label={t("quotaLimitMiB")}>
+          <input
+            className="field"
+            type="number"
+            min="1"
+            step="1"
+            value={limitMiB}
+            onChange={(event) => setLimitMiB(event.target.value)}
+          />
+        </Field>
+        <button className="btn btn-primary mb-4" disabled={busy || !valid}>
+          {busy ? t("saving") : t("setQuota")}
+        </button>
+      </form>
+      {loading ? (
+        <Loading />
+      ) : (
+        <div className="panel overflow-x-auto">
+          <table className="data-table min-w-[680px]">
+            <thead>
+              <tr>
+                <th>{t("repository")}</th>
+                <th>{t("quotaUsage")}</th>
+                <th>{t("quotaLimit")}</th>
+                <th>{t("quotaAvailable")}</th>
+                <th>{t("ops")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quotas.map((quota) => {
+                const current = quota.usedBytes + quota.reservedBytes;
+                return (
+                  <tr key={quota.repository}>
+                    <td className="text-amber-hi">{quota.repository}</td>
+                    <td>{formatBytes(current)}</td>
+                    <td>{formatBytes(quota.limitBytes)}</td>
+                    <td>
+                      {formatBytes(Math.max(0, quota.limitBytes - current))}
+                    </td>
+                    <td>
+                      <Confirm
+                        action={t("removeQuota")}
+                        message={t("removeQuotaWarn")}
+                        target={quota.repository}
+                        danger
+                        onConfirm={async () => {
+                          await api.deleteRepositoryQuota(quota.repository);
+                          await load();
+                        }}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+              {quotas.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="text-center text-muted">
+                    {t("noRepositoryQuotas")}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
 
 function DestructiveGC({
   onClose,
@@ -377,6 +509,7 @@ export function StorageOperations() {
   const started = () => setRefreshKey((v) => v + 1);
   return (
     <div className="space-y-8">
+      <QuotaPanel />
       <UsagePanel />
       <section>
         <h3 className="mb-1 text-base font-semibold">{t("runGc")}</h3>

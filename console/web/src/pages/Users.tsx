@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, formatDate, formatWhen, type User } from "../api";
+import { api, ApiError, formatDate, formatWhen, type Role, type User } from "../api";
 import { useLang } from "../i18n";
+import { validConsolePassword } from "../password";
 import { Confirm, EmptyState, ErrorLine, Field, Loading, Modal } from "../ui";
 
 function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -8,6 +9,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Role>("developer");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -16,7 +18,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     setBusy(true);
     setError(null);
     try {
-      await api.createUser({ username, displayName, password });
+      await api.createUser({ username, displayName, password, role });
       onCreated();
       onClose();
     } catch (err) {
@@ -54,9 +56,14 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             autoComplete="new-password"
           />
         </Field>
+        <Field label={t("role")}>
+          <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="developer">Developer</option><option value="admin">Admin</option>
+          </select>
+        </Field>
         <button
           className="btn btn-primary mt-2 w-full"
-          disabled={busy || !username || password.length < 8}
+          disabled={busy || !username || !validConsolePassword(password)}
         >
           {busy ? t("creating") : t("createOperator")}
         </button>
@@ -104,6 +111,7 @@ export function Users({ me }: { me: User }) {
               <tr>
                 <th>{t("operator")}</th>
                 <th>{t("displayName")}</th>
+                <th>{t("role")}</th>
                 <th>{t("created")}</th>
                 <th>{t("passwordChanged")}</th>
                 <th className="text-right">{t("ops")}</th>
@@ -120,6 +128,14 @@ export function Users({ me }: { me: User }) {
                     )}
                   </td>
                   <td className="font-sans text-muted">{u.displayName || "—"}</td>
+                  <td>
+                    <select className="field min-w-32" value={u.role} onChange={async (e) => {
+                      try { await api.updateUser(u.id, { role: e.target.value as Role }); load(); }
+                      catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
+                    }}>
+                      <option value="developer">Developer</option><option value="admin">Admin</option>
+                    </select>
+                  </td>
                   <td className="text-muted" title={formatDate(u.createdAt)}>
                     {formatWhen(u.createdAt)}
                   </td>

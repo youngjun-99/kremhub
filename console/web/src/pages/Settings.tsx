@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type Settings as SettingsData, type User } from "../api";
 import { useLang, type MsgKey } from "../i18n";
 import { ErrorLine, Field, Loading } from "../ui";
+import { Robots } from "./Robots";
 import { Sessions } from "./Sessions";
 import { Users } from "./Users";
 
@@ -112,6 +113,7 @@ function CleanupNow() {
 
 const SUBTABS: { id: string; labelKey: MsgKey }[] = [
   { id: "users", labelKey: "subUsers" },
+  { id: "robots", labelKey: "subRobots" },
   { id: "session", labelKey: "subSession" },
   { id: "maintenance", labelKey: "subMaintenance" },
 ];
@@ -151,6 +153,8 @@ export function Settings({ me }: { me: User }) {
       <ErrorLine error={error} />
 
       {sub === "users" && <Users me={me} />}
+
+      {sub === "robots" && <Robots />}
 
       {sub === "session" && (
         <div className="space-y-6">

@@ -36,6 +36,7 @@ const en = {
   tabSecrets: "secrets",
   tabPolicies: "policies",
   tabOperations: "operations",
+  tabScans: "scans",
   tabOperators: "operators",
   tabSessions: "sessions",
   signOut: "sign out",
@@ -62,6 +63,7 @@ const en = {
   sure: "sure?",
   ops: "ops",
   created: "created",
+  role: "role",
 
   // secrets
   secretsTitle: "secrets",
@@ -86,6 +88,7 @@ const en = {
   accessHint:
     "pull is always granted — choose where this secret may push (upload/delete)",
   pushScopeLabel: "push access",
+  pullScopeLabel: "pull access",
   pushScopeNone: "no repositories",
   pushScopeNoneHint: "pull only; uploads and deletes are blocked",
   pushScopeAll: "all repositories",
@@ -157,7 +160,7 @@ const en = {
   deleteOperatorWarn: "revokes their sessions too",
   addOperatorTitle: "add operator",
   passphraseHint:
-    "chosen by you, min 8 chars — unlike registry secrets, not generated",
+    "12+ characters with upper, lower, number, and symbol — unlike registry secrets, not generated",
   creating: "creating…",
   createOperator: "create operator",
   myAccount: "my account",
@@ -167,7 +170,7 @@ const en = {
   passwordChangedOk: "✓ changed — other sessions were signed out",
   current: "current",
   newPassword: "new",
-  minChars: "min 8 chars",
+  minChars: "12+ chars with upper, lower, number, and symbol",
   changePassphrase: "change passphrase",
 
   // logs
@@ -177,6 +180,7 @@ const en = {
   logsEmpty: "no log entries yet",
   refresh: "refresh",
   filterLogs: "filter…",
+  allOutcomes: "all outcomes",
   colTime: "time",
   colSource: "source",
   colActor: "actor",
@@ -188,6 +192,7 @@ const en = {
   settingsTitle: "settings",
   settingsDesc: "console behavior",
   subUsers: "users",
+  subRobots: "robots",
   subSession: "session",
   subMaintenance: "maintenance",
   sessionSection: "session",
@@ -207,6 +212,15 @@ const en = {
   unlimited: "unlimited",
   cleanupNow: "run cleanup now",
   cleanupDone: "cleanup finished — deleted",
+
+  // robots
+  robotsTitle: "robot accounts",
+  robotsDesc: "registry-only credentials for CI with scoped pull and push access",
+  robotsEmpty: "no robot accounts",
+  createRobot: "create robot",
+  robotTokenTitle: "robot token",
+  robotTokenOnce: "Shown exactly once. Store it now; Dotgan keeps only its hash.",
+  revokeRobotWarn: "revokes this robot immediately",
 
   // policies and operations
   policiesTitle: "tag immutability",
@@ -229,6 +243,31 @@ const en = {
     "no immutability rules — existing tags can be overwritten or deleted",
   deleteRuleWarn:
     "removes this protection rule; matching tags become mutable immediately",
+  retentionTitle: "tag retention",
+  retentionDesc:
+    "automatically untag old pushes and later remove manifests that remain untagged",
+  addRetentionRule: "+ add retention rule",
+  createRetentionRule: "create retention rule",
+  editRetentionRule: "edit retention rule",
+  retentionRepositoryHint: "Exact repository name. One retention rule per repository.",
+  retentionKeepCount: "keep recent tags",
+  retentionKeepCountHint: "Keep this many tags by observed push time. 0 disables tag-count cleanup.",
+  retentionPreserveRegex: "permanent tag regex",
+  retentionPreserveRegexHint: "Matching tags are never removed by retention. Leave blank for none.",
+  retentionUntaggedDays: "delete untagged after days",
+  retentionUntaggedDaysHint: "0 disables untagged-manifest deletion.",
+  retentionEditDisables: "Saving policy changes disables the rule and requires a new preview.",
+  retentionSafety:
+    "Rules start disabled. Run a dry-run preview before enabling. Immutability always wins, and tags whose push time predates tracking are protected.",
+  retentionEmpty: "no retention rules — nothing is deleted automatically",
+  retentionPreview: "dry run",
+  retentionEnable: "enable",
+  retentionDisable: "disable",
+  retentionRun: "run now",
+  retentionRunWarn: "Deletes every unprotected candidate shown by the latest policy preview.",
+  retentionPreviewResult: "dry-run decisions",
+  retentionRunResult: "retention result",
+  retentionCandidates: "deletion candidates",
   operationsTitle: "operations",
   operationsDesc:
     "storage, background jobs, outbound delivery, scanning, and recovery guidance",
@@ -247,6 +286,20 @@ const en = {
   noUsage: "no repository usage",
   usageDedupNote:
     "Registry-wide logical bytes deduplicate globally. Each repository subtotal deduplicates internally, but content shared across repositories appears in each subtotal. Physical bytes are authoritative on disk.",
+  repositoryQuotas: "repository quotas",
+  repositoryQuotasHint:
+    "Repositories are unlimited by default. Setting a limit inventories current referenced content and rejects later blob commits that would exceed it.",
+  quotaRepositoryHint:
+    "Exact repository name. Reusing a name updates its limit and baseline.",
+  quotaLimitMiB: "limit (MiB)",
+  setQuota: "set quota",
+  quotaUsage: "used + committing",
+  quotaLimit: "limit",
+  quotaAvailable: "available",
+  removeQuota: "unlimit",
+  removeQuotaWarn:
+    "removes enforcement; this repository becomes unlimited immediately",
+  noRepositoryQuotas: "no repository quotas — all repositories are unlimited",
   runGc: "run garbage collection",
   runGcHint:
     "Dry run reports candidates. Destructive mode permanently deletes unreferenced blobs and applies an upload safety window.",
@@ -410,6 +463,7 @@ const ko: typeof en = {
   tabSecrets: "시크릿",
   tabPolicies: "정책",
   tabOperations: "운영",
+  tabScans: "스캔",
   tabOperators: "운영자",
   tabSessions: "세션",
   signOut: "로그아웃",
@@ -436,6 +490,7 @@ const ko: typeof en = {
   sure: "정말요?",
   ops: "작업",
   created: "생성",
+  role: "역할",
 
   // secrets
   secretsTitle: "시크릿",
@@ -460,6 +515,7 @@ const ko: typeof en = {
   accessHint:
     "pull은 항상 포함됩니다 — push(업로드/삭제)할 저장소 범위를 선택하세요",
   pushScopeLabel: "push 권한",
+  pullScopeLabel: "pull 권한",
   pushScopeNone: "허용 안 함",
   pushScopeNoneHint: "pull 전용이며 업로드와 삭제는 차단됩니다",
   pushScopeAll: "전체 저장소",
@@ -532,7 +588,7 @@ const ko: typeof en = {
   deleteOperatorWarn: "세션도 함께 폐기됩니다",
   addOperatorTitle: "운영자 추가",
   passphraseHint:
-    "직접 정하는 비밀번호, 8자 이상 — 레지스트리 시크릿과 달리 생성되지 않습니다",
+    "대문자·소문자·숫자·기호를 포함해 12자 이상 — 레지스트리 시크릿과 달리 자동 생성되지 않습니다",
   creating: "생성 중…",
   createOperator: "운영자 생성",
   myAccount: "내 계정",
@@ -542,7 +598,7 @@ const ko: typeof en = {
   passwordChangedOk: "✓ 변경됨 — 다른 세션은 로그아웃되었습니다",
   current: "현재",
   newPassword: "새 비밀번호",
-  minChars: "8자 이상",
+  minChars: "대문자·소문자·숫자·기호를 포함해 12자 이상",
   changePassphrase: "비밀번호 변경",
 
   // logs
@@ -552,6 +608,7 @@ const ko: typeof en = {
   logsEmpty: "아직 로그가 없습니다",
   refresh: "새로고침",
   filterLogs: "필터…",
+  allOutcomes: "모든 결과",
   colTime: "시각",
   colSource: "출처",
   colActor: "계정",
@@ -563,6 +620,7 @@ const ko: typeof en = {
   settingsTitle: "설정",
   settingsDesc: "콘솔 동작 설정",
   subUsers: "사용자",
+  subRobots: "로봇",
   subSession: "세션",
   subMaintenance: "유지보수",
   sessionSection: "세션",
@@ -581,6 +639,15 @@ const ko: typeof en = {
   unlimited: "무제한",
   cleanupNow: "지금 정리 실행",
   cleanupDone: "정리 완료 — 삭제됨",
+
+  // robots
+  robotsTitle: "로봇 계정",
+  robotsDesc: "저장소별 pull·push 범위를 가진 CI 전용 레지스트리 계정",
+  robotsEmpty: "로봇 계정이 없습니다",
+  createRobot: "로봇 생성",
+  robotTokenTitle: "로봇 토큰",
+  robotTokenOnce: "정확히 한 번만 표시됩니다. 지금 보관하세요. 서버에는 해시만 남습니다.",
+  revokeRobotWarn: "이 로봇을 즉시 폐기합니다",
 
   // policies and operations
   policiesTitle: "태그 불변성",
@@ -603,6 +670,31 @@ const ko: typeof en = {
     "불변성 규칙이 없습니다 — 기존 태그를 덮어쓰거나 삭제할 수 있습니다",
   deleteRuleWarn:
     "이 보호 규칙을 제거하면 일치하는 태그가 즉시 변경 가능해집니다",
+  retentionTitle: "태그 리텐션",
+  retentionDesc:
+    "오래된 push 태그를 자동으로 해제하고 태그 없는 상태가 지속된 manifest를 삭제합니다",
+  addRetentionRule: "+ 리텐션 규칙 추가",
+  createRetentionRule: "리텐션 규칙 생성",
+  editRetentionRule: "리텐션 규칙 수정",
+  retentionRepositoryHint: "정확한 저장소 이름입니다. 저장소마다 규칙 하나를 둘 수 있습니다.",
+  retentionKeepCount: "최근 태그 유지 수",
+  retentionKeepCountHint: "관측된 push 시각 기준으로 유지합니다. 0이면 태그 수 정리를 끕니다.",
+  retentionPreserveRegex: "영구 보존 태그 정규식",
+  retentionPreserveRegexHint: "일치하는 태그는 리텐션이 제거하지 않습니다. 없으면 비워두세요.",
+  retentionUntaggedDays: "태그 없이 보관할 일수",
+  retentionUntaggedDaysHint: "0이면 태그 없는 manifest 삭제를 끕니다.",
+  retentionEditDisables: "정책을 저장하면 규칙이 꺼지고 새 드라이런이 필요합니다.",
+  retentionSafety:
+    "규칙은 꺼진 상태로 생성됩니다. 활성화 전에 드라이런을 실행하세요. 불변 규칙이 항상 우선하며, 추적 시작 전 태그처럼 push 시각을 모르는 태그는 보호됩니다.",
+  retentionEmpty: "리텐션 규칙이 없습니다 — 자동으로 삭제되는 항목이 없습니다",
+  retentionPreview: "드라이런",
+  retentionEnable: "활성화",
+  retentionDisable: "비활성화",
+  retentionRun: "지금 실행",
+  retentionRunWarn: "최신 정책 드라이런에서 보호되지 않은 모든 후보를 삭제합니다.",
+  retentionPreviewResult: "드라이런 판정",
+  retentionRunResult: "리텐션 결과",
+  retentionCandidates: "삭제 후보",
   operationsTitle: "운영",
   operationsDesc: "스토리지, 백그라운드 작업, 외부 전송, 스캔과 복구 안내",
   subStorageGc: "스토리지 & GC",
@@ -620,6 +712,21 @@ const ko: typeof en = {
   noUsage: "저장소 사용량 없음",
   usageDedupNote:
     "레지스트리 전체 논리 크기는 전역 중복을 제거합니다. 저장소별 합계는 각 저장소 안에서만 중복을 제거하므로 공유 콘텐츠가 여러 합계에 포함될 수 있습니다. 디스크 기준 값은 물리 바이트입니다.",
+  repositoryQuotas: "저장소 쿼터",
+  repositoryQuotasHint:
+    "기본값은 무제한입니다. 한도를 설정하면 현재 참조 콘텐츠를 조사하고, 이후 한도를 넘기는 blob 커밋을 거절합니다.",
+  quotaRepositoryHint:
+    "정확한 저장소 이름입니다. 기존 이름을 다시 저장하면 한도와 기준 사용량을 갱신합니다.",
+  quotaLimitMiB: "한도 (MiB)",
+  setQuota: "쿼터 설정",
+  quotaUsage: "사용 중 + 커밋 중",
+  quotaLimit: "한도",
+  quotaAvailable: "남은 용량",
+  removeQuota: "무제한 전환",
+  removeQuotaWarn:
+    "강제를 제거하여 이 저장소를 즉시 무제한으로 전환합니다",
+  noRepositoryQuotas:
+    "설정된 저장소 쿼터 없음 — 모든 저장소가 무제한입니다",
   runGc: "가비지 컬렉션 실행",
   runGcHint:
     "드라이런은 삭제 후보만 보고합니다. 삭제 모드는 참조되지 않은 blob을 영구 삭제하며 업로드 안전 시간을 적용합니다.",

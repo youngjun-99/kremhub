@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, formatDate, type User } from "../api";
 import { useLang } from "../i18n";
+import { validConsolePassword } from "../password";
 import { ErrorLine, Modal } from "../ui";
 
 /**
@@ -23,6 +24,7 @@ export function AccountModal({
   const [tab, setTab] = useState<"info" | "password">("info");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const accountTabs: Array<"info" | "password"> = ["info", "password"];
 
   // wraps a mutation: clears banners, reports success/error, refreshes /me
   const run = async (fn: () => Promise<void>, okMsg: string) => {
@@ -41,7 +43,7 @@ export function AccountModal({
   return (
     <Modal title={t("accountTitle")} onClose={onClose} wide>
       <div className="mb-4 flex gap-1">
-        {(["info", "password"] as const).map((id) => (
+        {accountTabs.map((id) => (
           <button
             key={id}
             onClick={() => {
@@ -67,16 +69,14 @@ export function AccountModal({
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <EditableCard
-              label={t("operatorId")}
-              value={me.username}
-              normalize={(v) => v.toLowerCase()}
+              label={t("operatorId")} value={me.username} normalize={(v) => v.toLowerCase()}
               onSave={(v) => run(() => api.updateMe({ username: v }).then(() => {}), t("accountUpdatedOk"))}
             />
             <EditableCard
-              label={t("displayName")}
-              value={me.displayName}
+              label={t("displayName")} value={me.displayName}
               onSave={(v) => run(() => api.updateMe({ displayName: v }).then(() => {}), t("accountUpdatedOk"))}
             />
+            <InfoCard label={t("role")} value={me.role} />
             <InfoCard label={t("created")} value={formatDate(me.createdAt)} />
             <InfoCard label={t("passwordChanged")} value={formatDate(me.passwordChangedAt)} />
           </div>
@@ -246,7 +246,7 @@ function PasswordForm({
           required
         />
       </div>
-      <button className="btn btn-primary" disabled={busy || !current || next.length < 8 || !confirm}>
+      <button className="btn btn-primary" disabled={busy || !current || !validConsolePassword(next) || !confirm}>
         {busy ? t("saving") : t("changePassphrase")}
       </button>
     </form>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type User } from "./api";
-import { LangToggle, useLang, type MsgKey } from "./i18n";
+import { LangToggle, useLang } from "./i18n";
+import { TAB_POLICIES, visibleTabsForRole } from "./permissions";
 import { AccountModal } from "./pages/AccountModal";
 import { ForcePasswordChange } from "./pages/ForcePasswordChange";
 import { Login } from "./pages/Login";
@@ -8,6 +9,7 @@ import { Logs } from "./pages/Logs";
 import { Operations } from "./pages/Operations";
 import { Policies } from "./pages/Policies";
 import { Repositories } from "./pages/Repositories";
+import { Scans } from "./pages/Scans";
 import { Secrets } from "./pages/Secrets";
 import { Settings } from "./pages/Settings";
 import { ThemeToggle } from "./theme";
@@ -23,6 +25,7 @@ const ICONS: Record<string, string> = {
   operations:
     "M3.75 4.5h16.5m-16.5 15h16.5M6.75 8.25h10.5m-10.5 7.5h10.5M8.25 12h7.5",
   logs: "M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z",
+  scans: "M9 12.75L11.25 15 15 9.75m6 2.25a9 9 0 11-18 0 9 9 0 0118 0z",
   settings:
     "M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281zM15 12a3 3 0 11-6 0 3 3 0 016 0z",
   logout:
@@ -43,18 +46,9 @@ function Icon({ name }: { name: string }) {
   );
 }
 
-const TABS: { id: string; labelKey: MsgKey }[] = [
-  { id: "repositories", labelKey: "tabRepositories" },
-  { id: "secrets", labelKey: "tabSecrets" },
-  { id: "policies", labelKey: "tabPolicies" },
-  { id: "operations", labelKey: "tabOperations" },
-  { id: "logs", labelKey: "tabLogs" },
-  { id: "settings", labelKey: "tabSettings" },
-];
-
 function tabFromPath(): string {
   const seg = window.location.pathname.replace(/^\//, "").split("/")[0];
-  return TABS.find((t) => t.id === seg)?.id ?? "repositories";
+  return TAB_POLICIES.find((t) => t.id === seg)?.id ?? "repositories";
 }
 
 export default function App() {
@@ -125,6 +119,9 @@ export default function App() {
     return <ForcePasswordChange user={user} onDone={refreshMe} />;
   }
 
+  const visibleTabs = visibleTabsForRole(user.role);
+  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : "repositories";
+
   return (
     <div className="app-shell flex min-h-dvh flex-col">
       <a className="skip-link" href="#main-content">
@@ -172,6 +169,7 @@ export default function App() {
               <span className="hidden max-w-32 truncate md:inline">
                 {user.displayName || user.username}
               </span>
+              <span className="badge hidden sm:inline">{user.role}</span>
             </button>
           </div>
         </div>
@@ -180,12 +178,12 @@ export default function App() {
           aria-label="Primary"
           className="scrollbar-none mx-auto -mb-px flex max-w-6xl gap-1 overflow-x-auto px-4 sm:px-6"
         >
-          {TABS.map(({ id, labelKey }) => (
+          {visibleTabs.map(({ id, labelKey }) => (
             <button
               key={id}
               onClick={() => navigate(id)}
-              className={`tab-item ${tab === id ? "active" : ""}`}
-              aria-current={tab === id ? "page" : undefined}
+              className={`tab-item ${activeTab === id ? "active" : ""}`}
+              aria-current={activeTab === id ? "page" : undefined}
             >
               <Icon name={id} />
               {t(labelKey)}
@@ -198,12 +196,13 @@ export default function App() {
         id="main-content"
         className="reveal mx-auto w-full max-w-6xl grow px-4 py-6 sm:px-6 sm:py-8"
       >
-        {tab === "repositories" && <Repositories />}
-        {tab === "secrets" && <Secrets />}
-        {tab === "policies" && <Policies />}
-        {tab === "operations" && <Operations />}
-        {tab === "logs" && <Logs />}
-        {tab === "settings" && <Settings me={user} />}
+        {activeTab === "repositories" && <Repositories role={user.role} />}
+        {activeTab === "scans" && <Scans role={user.role} />}
+        {activeTab === "secrets" && <Secrets />}
+        {activeTab === "policies" && <Policies role={user.role} />}
+        {activeTab === "operations" && <Operations />}
+        {activeTab === "logs" && <Logs />}
+        {activeTab === "settings" && <Settings me={user} />}
       </main>
 
       {/* Product metadata and operational links. */}

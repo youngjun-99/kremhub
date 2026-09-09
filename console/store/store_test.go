@@ -89,7 +89,7 @@ func TestRecursiveTagGlob(t *testing.T) {
 
 func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
 	s := testStore(t)
-	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan"} {
+	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan", "credential_pull_repository", "tag_retention_rule", "registry_manifest_state", "registry_tag_state", "repository_quota", "repository_quota_blob", "repository_quota_reservation"} {
 		rows, err := s.query(context.Background(), `PRAGMA table_info(`+table+`)`)
 		if err != nil {
 			t.Fatal(err)
@@ -260,16 +260,20 @@ func TestCredentialPushScopeMigrationPreservesLegacyCanPush(t *testing.T) {
 		`CREATE TABLE registry_credential (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL,
 			can_push BOOLEAN NOT NULL DEFAULT FALSE, scope TEXT NOT NULL DEFAULT '*', is_system BOOLEAN NOT NULL DEFAULT FALSE,
-			disabled_at TIMESTAMP WITH TIME ZONE, last_used_at TIMESTAMP WITH TIME ZONE,
+			disabled_at TIMESTAMP WITH TIME ZONE, expires_at TIMESTAMP WITH TIME ZONE, last_used_at TIMESTAMP WITH TIME ZONE,
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL, updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
-			can_pull BOOLEAN NOT NULL DEFAULT TRUE)`,
+			can_pull BOOLEAN NOT NULL DEFAULT TRUE, name TEXT NOT NULL DEFAULT '', credential_type TEXT NOT NULL DEFAULT 'secret',
+			pull_scope TEXT NOT NULL DEFAULT 'all')`,
+		`CREATE TABLE credential_pull_repository (
+			credential_id TEXT NOT NULL, repository TEXT NOT NULL, created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+			updated_at TIMESTAMP WITH TIME ZONE NOT NULL, PRIMARY KEY (credential_id, repository))`,
 	}
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, migration := range []string{"0001_init.sql", "0002_audit_log.sql", "0003_can_pull.sql", "0004_pull_always.sql", "0005_repo_policy.sql"} {
+	for _, migration := range []string{"0001_init.sql", "0002_audit_log.sql", "0003_can_pull.sql", "0004_pull_always.sql", "0005_repo_policy.sql", "0007_registry_operations.sql", "0008_roles_robots_audit.sql", "0011_guest_registration.sql", removeGuestRegistrationMigration, finalGuestRemovalMigration} {
 		if _, err := db.ExecContext(ctx, `INSERT INTO schema_migration VALUES (?, ?, ?)`, migration, now, now); err != nil {
 			t.Fatal(err)
 		}
@@ -341,6 +345,10 @@ func TestUserAndSessionLifecycle(t *testing.T) {
 	if n, _ := s.CountUsers(ctx); n != 1 {
 		t.Fatalf("count = %d, want 1", n)
 	}
+	backupAdmin := &ConsoleUser{Username: "backup-admin", DisplayName: "Backup", PasswordHash: "h", Role: RoleAdmin}
+	if err := s.CreateUser(ctx, backupAdmin); err != nil {
+		t.Fatalf("create backup admin: %v", err)
+	}
 
 	mk := func() *ConsoleSession {
 		sess := &ConsoleSession{UserID: u.ID, ExpiresAt: time.Now().Add(time.Hour), UserAgent: "t", IP: "::1"}
@@ -383,10 +391,54 @@ func TestUserAndSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestLastAdminCannotBeDemotedOrDeleted(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	admin := &ConsoleUser{Username: "only-admin", PasswordHash: "hash", Role: RoleAdmin}
+	if err := s.CreateUser(ctx, admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUserRole(ctx, admin.ID, RoleDeveloper); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("demote last admin=%v", err)
+	}
+	if err := s.DeleteUser(ctx, admin.ID); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("delete last admin=%v", err)
+	}
+	second := &ConsoleUser{Username: "second-admin", PasswordHash: "hash", Role: RoleAdmin}
+	if err := s.CreateUser(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUserRole(ctx, admin.ID, RoleDeveloper); err != nil {
+		t.Fatalf("demote with replacement=%v", err)
+	}
+	if n, err := s.CountAdmins(ctx); err != nil || n != 1 {
+		t.Fatalf("admins=%d err=%v", n, err)
+	}
+}
+
+func TestUserIdentityIsNormalizedAndUnique(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	first := &ConsoleUser{
+		Username: " Mixed.User ", Email: " USER@Example.Test ",
+		PasswordHash: "hash", Role: RoleDeveloper,
+	}
+	if err := s.CreateUser(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Username != "mixed.user" || first.Email != "user@example.test" {
+		t.Fatalf("identity was not normalized: username=%q email=%q", first.Username, first.Email)
+	}
+	if err := s.CreateUser(ctx, &ConsoleUser{
+		Username: "other-user", Email: "user@EXAMPLE.test", PasswordHash: "hash", Role: RoleDeveloper,
+	}); err == nil {
+		t.Fatal("case-insensitive duplicate email was accepted")
+	}
+}
+
 func TestSettings(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)
-
 	if _, err := s.GetSetting(ctx, "jwt"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}

@@ -4,17 +4,35 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// Role is one of the two console operator roles.
+type Role string
+
+const (
+	RoleAdmin     Role = "admin"
+	RoleDeveloper Role = "developer"
+)
+
+func (r Role) Valid() bool {
+	return r == RoleAdmin || r == RoleDeveloper
+}
+
+var ErrLastAdmin = errors.New("store: cannot remove the last admin")
 
 // ConsoleUser is a console login account. Passwords are operator-chosen
 // (non-generated), stored as bcrypt.
 type ConsoleUser struct {
 	ID                 string
 	Username           string
+	Email              string
 	DisplayName        string
+	Role               Role
 	PasswordHash       string
 	MustChangePassword bool
 	PasswordChangedAt  time.Time
@@ -22,14 +40,14 @@ type ConsoleUser struct {
 	UpdatedAt          time.Time
 }
 
-const userColumns = `id, username, display_name, password_hash, must_change_password, password_changed_at, created_at, updated_at`
+const userColumns = `id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at`
 
 func scanUser(row interface{ Scan(...any) error }) (*ConsoleUser, error) {
 	var (
 		u                               ConsoleUser
 		changedAt, createdAt, updatedAt timestamp
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash,
+	if err := row.Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.Role, &u.PasswordHash,
 		&u.MustChangePassword, &changedAt, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -44,6 +62,14 @@ func scanUser(row interface{ Scan(...any) error }) (*ConsoleUser, error) {
 
 // CreateUser inserts a console user. ID/timestamps are filled in.
 func (s *Store) CreateUser(ctx context.Context, u *ConsoleUser) error {
+	u.Username = strings.ToLower(strings.TrimSpace(u.Username))
+	u.Email = strings.ToLower(strings.TrimSpace(u.Email))
+	if u.Role == "" {
+		u.Role = RoleDeveloper
+	}
+	if !u.Role.Valid() {
+		return fmt.Errorf("store: invalid role %q", u.Role)
+	}
 	if u.ID == "" {
 		u.ID = uuid.NewString()
 	}
@@ -52,9 +78,9 @@ func (s *Store) CreateUser(ctx context.Context, u *ConsoleUser) error {
 	u.UpdatedAt = now
 	u.PasswordChangedAt = now
 	_, err := s.exec(ctx, `INSERT INTO console_user
-		(id, username, display_name, password_hash, must_change_password, password_changed_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.DisplayName, u.PasswordHash, u.MustChangePassword,
+		(id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.Email, u.DisplayName, u.Role, u.PasswordHash, u.MustChangePassword,
 		u.PasswordChangedAt, u.CreatedAt, u.UpdatedAt)
 	return err
 }
@@ -66,6 +92,7 @@ func (s *Store) GetUser(ctx context.Context, id string) (*ConsoleUser, error) {
 
 // GetUserByUsername fetches a user by username.
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*ConsoleUser, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
 	return scanUser(s.queryRow(ctx, `SELECT `+userColumns+` FROM console_user WHERE username = ?`, username))
 }
 
@@ -94,14 +121,53 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	return n, err
 }
 
+func (s *Store) CountAdmins(ctx context.Context) (int, error) {
+	var n int
+	err := s.queryRow(ctx, `SELECT COUNT(*) FROM console_user WHERE role = ?`, RoleAdmin).Scan(&n)
+	return n, err
+}
+
 // UpdateUserUsername renames a console account (login id).
 func (s *Store) UpdateUserUsername(ctx context.Context, id, username string) error {
+	username = strings.ToLower(strings.TrimSpace(username))
 	res, err := s.exec(ctx, `UPDATE console_user SET username = ?, updated_at = ? WHERE id = ?`,
 		username, utcNow(), id)
 	if err != nil {
 		return err
 	}
 	return requireRowAffected(res)
+}
+
+// UpdateUserRole changes a role while preserving at least one administrator.
+func (s *Store) UpdateUserRole(ctx context.Context, id string, role Role) error {
+	if !role.Valid() {
+		return fmt.Errorf("store: invalid role %q", role)
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current Role
+	if err := tx.QueryRowContext(ctx, s.rebind(`SELECT role FROM console_user WHERE id = ?`), id).Scan(&current); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if current == RoleAdmin && role != RoleAdmin {
+		var admins int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM console_user WHERE role = 'admin'`).Scan(&admins); err != nil {
+			return err
+		}
+		if admins <= 1 {
+			return ErrLastAdmin
+		}
+	}
+	if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE console_user SET role = ?, updated_at = ? WHERE id = ?`), role, utcNow(), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // UpdateUserDisplayName updates the display name.
@@ -128,13 +194,36 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id, passwordHash string)
 
 // DeleteUser removes a console user and their sessions.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	res, err := s.exec(ctx, `DELETE FROM console_user WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var role Role
+	if err := tx.QueryRowContext(ctx, s.rebind(`SELECT role FROM console_user WHERE id = ?`), id).Scan(&role); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if role == RoleAdmin {
+		var admins int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM console_user WHERE role = 'admin'`).Scan(&admins); err != nil {
+			return err
+		}
+		if admins <= 1 {
+			return ErrLastAdmin
+		}
+	}
+	res, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM console_user WHERE id = ?`), id)
 	if err != nil {
 		return err
 	}
 	if err := requireRowAffected(res); err != nil {
 		return err
 	}
-	_, err = s.exec(ctx, `DELETE FROM console_session WHERE user_id = ?`, id)
-	return err
+	if _, err = tx.ExecContext(ctx, s.rebind(`DELETE FROM console_session WHERE user_id = ?`), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

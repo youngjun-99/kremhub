@@ -192,6 +192,88 @@ func TestCredentialExpiryInvalidatesCachedAuthentication(t *testing.T) {
 	}
 }
 
+func TestRobotScopeExpiryRevocationAndExpiryAudit(t *testing.T) {
+	ac, s := testController(t)
+	hash, err := bcrypt.GenerateFromPassword([]byte("robot-test-token"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().UTC().Add(100 * time.Millisecond)
+	robot := &store.RegistryCredential{
+		Name: "builder", Username: "robot-builder", CredentialType: "robot", PasswordHash: string(hash),
+		PullScope: store.PushScopeSelected, PullRepositories: []string{"source/image"},
+		PushScope: store.PushScopeSelected, PushRepositories: []string{"target/image"}, ExpiresAt: &expires,
+	}
+	if err := s.CreateCredential(context.Background(), robot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ac.Authorized(request(robot.Username, "robot-test-token"), pullAccess("source/image"), pushAccess("target/image")); err != nil {
+		t.Fatalf("scoped robot denied: %v", err)
+	}
+	for _, denied := range []auth.Access{pullAccess("private/image"), pushAccess("other/image")} {
+		if _, err := ac.Authorized(request(robot.Username, "robot-test-token"), denied); err == nil {
+			t.Fatalf("robot authorized outside scope: %+v", denied)
+		}
+	}
+	time.Sleep(time.Until(expires) + 25*time.Millisecond)
+	if _, err := ac.Authorized(request(robot.Username, "robot-test-token"), pullAccess("source/image")); err == nil {
+		t.Fatal("expired robot authorized")
+	}
+	deadline := time.Now().Add(time.Second)
+	foundExpiryAudit := false
+	for time.Now().Before(deadline) {
+		logs, err := s.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "robot_expired", Limit: 10})
+		if err == nil && len(logs) > 0 && logs[0].Actor == robot.Username && logs[0].Outcome == "denied" {
+			foundExpiryAudit = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !foundExpiryAudit {
+		t.Fatal("robot expiry was not audited")
+	}
+
+	revokedHash, _ := bcrypt.GenerateFromPassword([]byte("robot-revoke-token"), bcrypt.MinCost)
+	revoked := &store.RegistryCredential{Name: "revoked", Username: "robot-revoked", CredentialType: "robot", PasswordHash: string(revokedHash), PullScope: store.PushScopeAll}
+	if err := s.CreateCredential(context.Background(), revoked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ac.Authorized(request(revoked.Username, "robot-revoke-token"), pullAccess("any/image")); err != nil {
+		t.Fatalf("robot before revoke: %v", err)
+	}
+	if err := s.DeleteCredential(context.Background(), revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	Invalidate(revoked.Username)
+	if _, err := ac.Authorized(request(revoked.Username, "robot-revoke-token"), pullAccess("any/image")); err == nil {
+		t.Fatal("revoked robot authorized")
+	}
+}
+
+func TestOperatorRolesEnforceRegistryPushAndPull(t *testing.T) {
+	ac, s := testController(t)
+	for _, tc := range []struct {
+		role     store.Role
+		username string
+		canPush  bool
+	}{
+		{store.RoleAdmin, "operator-admin", true},
+		{store.RoleDeveloper, "operator-developer", true},
+	} {
+		hash, _ := bcrypt.GenerateFromPassword([]byte("operator-password"), bcrypt.MinCost)
+		if err := s.CreateUser(context.Background(), &store.ConsoleUser{Username: tc.username, Role: tc.role, PasswordHash: string(hash)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ac.Authorized(request(tc.username, "operator-password"), pullAccess("org/image")); err != nil {
+			t.Fatalf("%s pull denied: %v", tc.role, err)
+		}
+		_, err := ac.Authorized(request(tc.username, "operator-password"), pushAccess("org/image"))
+		if (err == nil) != tc.canPush {
+			t.Fatalf("%s push err=%v wantPush=%t", tc.role, err, tc.canPush)
+		}
+	}
+}
+
 func TestCacheHitAndInvalidate(t *testing.T) {
 	ac, s := testController(t)
 	cred := addCredential(t, s, "ci", "pw", true, true)

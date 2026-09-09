@@ -18,6 +18,7 @@ import (
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/internal/registryevents"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -28,17 +29,30 @@ const (
 type maintenanceJobs struct {
 	store       *store.Store
 	storageRoot string
+	retention   *retentionEngine
+	quotas      *quotaManager
 	gcQueue     chan string
 	gcMu        sync.Mutex
 	gcActive    bool
 }
 
-func newMaintenanceJobs(s *store.Store, storageRoot string) *maintenanceJobs {
-	j := &maintenanceJobs{store: s, storageRoot: storageRoot, gcQueue: make(chan string, 8)}
+func newMaintenanceJobs(s *store.Store, storageRoot string, retention *retentionEngine, quotas *quotaManager) *maintenanceJobs {
+	j := &maintenanceJobs{store: s, storageRoot: storageRoot, retention: retention, quotas: quotas, gcQueue: make(chan string, 8)}
 	_ = s.FailInterruptedGCRuns(context.Background())
 	go j.gcWorker()
 	go j.gcScheduler()
+	go j.retentionScheduler()
 	return j
+}
+
+func (j *maintenanceJobs) retentionScheduler() {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for range ticker.C {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		j.retention.runEnabled(ctx)
+		cancel()
+	}
 }
 
 func (j *maintenanceJobs) gcScheduler() {
@@ -152,6 +166,15 @@ func (j *maintenanceJobs) runGC(id string) {
 	detail := strings.TrimSpace(output.String())
 	if detail == "" {
 		detail = "garbage collection completed"
+	}
+	// Destructive GC still owns the mutation pause here. Rebuild quota
+	// baselines before writes resume, rather than racing an asynchronous event
+	// listener against the first post-GC push.
+	if !run.DryRun && j.quotas != nil {
+		if err := j.quotas.reconcileAll(ctx); err != nil {
+			logrus.Warnf("dotgan: reconcile repository quotas after GC: %v", err)
+			detail += "\nwarning: repository quota reconciliation failed; accounting remains conservative until the next successful reconciliation"
+		}
 	}
 	finish("succeeded", detail)
 }

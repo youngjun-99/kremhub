@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,10 +123,14 @@ func backup(args []string) error {
 	database := "sqlite"
 	if databaseURL := os.Getenv("DOTGAN_DATABASE_URL"); databaseURL != "" {
 		database = "postgres"
+		postgresEnv, _, err := postgresCommandConfig(databaseURL)
+		if err != nil {
+			return err
+		}
 		cmd := exec.CommandContext(context.Background(), "pg_dump", "--format=custom", "--file", filepath.Join(tmp, "console.pgdump"))
-		cmd.Env = append(os.Environ(), "PGDATABASE="+databaseURL)
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("pg_dump failed: %w", err)
+		cmd.Env = append(os.Environ(), postgresEnv...)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("pg_dump failed: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	} else {
 		if *sqlitePath == "" {
@@ -252,6 +258,14 @@ func restore(args []string) error {
 	if manifest.Database == "sqlite" && *sqlitePath == "" {
 		return errors.New("--sqlite is required for SQLite restore")
 	}
+	var postgresEnv []string
+	var postgresDatabase string
+	if manifest.Database == "postgres" {
+		postgresEnv, postgresDatabase, err = postgresCommandConfig(os.Getenv("DOTGAN_DATABASE_URL"))
+		if err != nil {
+			return err
+		}
+	}
 	dbTmp := ""
 	if manifest.Database == "sqlite" {
 		stagingFile, err := os.CreateTemp(filepath.Dir(*root), ".dotgan-db-restore-")
@@ -309,12 +323,11 @@ func restore(args []string) error {
 		return err
 	}
 	if manifest.Database == "postgres" {
-		databaseURL := os.Getenv("DOTGAN_DATABASE_URL")
-		cmd := exec.CommandContext(context.Background(), "pg_restore", "--clean", "--if-exists", "--exit-on-error", "--single-transaction", filepath.Join(*dir, "console.pgdump"))
-		cmd.Env = append(os.Environ(), "PGDATABASE="+databaseURL)
-		if err := cmd.Run(); err != nil {
+		cmd := exec.CommandContext(context.Background(), "pg_restore", "--dbname", postgresDatabase, "--clean", "--if-exists", "--exit-on-error", "--single-transaction", filepath.Join(*dir, "console.pgdump"))
+		cmd.Env = append(os.Environ(), postgresEnv...)
+		if output, err := cmd.CombinedOutput(); err != nil {
 			rollbackStorage()
-			return fmt.Errorf("pg_restore failed: %w", err)
+			return fmt.Errorf("pg_restore failed: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	} else {
 		old := *sqlitePath + ".pre-restore-" + suffix
@@ -346,6 +359,52 @@ func restore(args []string) error {
 		}
 	}
 	return nil
+}
+
+func postgresCommandConfig(databaseURL string) ([]string, string, error) {
+	u, err := url.Parse(databaseURL)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" {
+		return nil, "", errors.New("DOTGAN_DATABASE_URL must be a valid PostgreSQL URL")
+	}
+	database, err := url.PathUnescape(strings.TrimPrefix(u.EscapedPath(), "/"))
+	if err != nil || database == "" || strings.Contains(database, "/") {
+		return nil, "", errors.New("DOTGAN_DATABASE_URL must include one database name")
+	}
+	port := u.Port()
+	if port == "" {
+		port = "5432"
+	}
+	if _, err := net.LookupPort("tcp", port); err != nil {
+		return nil, "", errors.New("DOTGAN_DATABASE_URL contains an invalid port")
+	}
+	env := []string{"PGHOST=" + u.Hostname(), "PGPORT=" + port, "PGDATABASE=" + database}
+	if u.User != nil {
+		env = append(env, "PGUSER="+u.User.Username())
+		if password, ok := u.User.Password(); ok {
+			env = append(env, "PGPASSWORD="+password)
+		}
+	}
+	queryEnv := map[string]string{
+		"application_name": "PGAPPNAME",
+		"connect_timeout":  "PGCONNECT_TIMEOUT",
+		"options":          "PGOPTIONS",
+		"sslcert":          "PGSSLCERT",
+		"sslcrl":           "PGSSLCRL",
+		"sslkey":           "PGSSLKEY",
+		"sslmode":          "PGSSLMODE",
+		"sslrootcert":      "PGSSLROOTCERT",
+	}
+	for key, values := range u.Query() {
+		envName, ok := queryEnv[key]
+		if !ok {
+			return nil, "", fmt.Errorf("DOTGAN_DATABASE_URL query option %q is unsupported by backup", key)
+		}
+		if len(values) != 1 {
+			return nil, "", fmt.Errorf("DOTGAN_DATABASE_URL query option %q must appear once", key)
+		}
+		env = append(env, envName+"="+values[0])
+	}
+	return env, database, nil
 }
 
 func verifySQLite(path string) error {

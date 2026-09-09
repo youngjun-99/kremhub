@@ -44,13 +44,27 @@ func init() {
 // after authentication. Push/delete may be denied, universal, or limited to
 // an exact repository allowlist.
 type perm struct {
-	pull             bool
+	pullScope        store.PushScope
+	pullRepositories map[string]struct{}
 	pushScope        store.PushScope
 	pushRepositories map[string]struct{}
 	expiresAt        *time.Time
+	robot            bool
 }
 
 func (p perm) expired(at time.Time) bool { return p.expiresAt != nil && !at.Before(*p.expiresAt) }
+
+func (p perm) canPull(repository string) bool {
+	switch p.pullScope {
+	case store.PushScopeAll:
+		return true
+	case store.PushScopeSelected:
+		_, allowed := p.pullRepositories[repository]
+		return allowed
+	default:
+		return false
+	}
+}
 
 func (p perm) canPush(repository string) bool {
 	switch p.pushScope {
@@ -120,13 +134,13 @@ func (ac *accessController) Authorized(req *http.Request, accessRecords ...auth.
 		var allowed bool
 		switch {
 		case access.Type == "repository" && access.Action == "pull":
-			allowed = p.pull
+			allowed = p.canPull(access.Name)
 		case access.Type == "repository": // push, delete
 			allowed = p.canPush(access.Name)
 		case access.Type == "registry": // catalog listing
-			allowed = p.pull
+			allowed = p.pullScope == store.PushScopeAll
 		default:
-			allowed = true
+			allowed = false
 		}
 		if !allowed {
 			return nil, &challenge{
@@ -167,11 +181,14 @@ func (ac *accessController) logActivity(r *http.Request, username string) {
 	if strings.HasPrefix(ref, "sha256:") {
 		ref = ref[:19] // sha256: + 12 digits
 	}
-	detail := m[1] + ":" + ref
-	if !ac.activity.shouldLog(username, action, detail) {
+	detail := ref
+	if !ac.activity.shouldLog(username, action, m[1]+":"+detail) {
 		return
 	}
-	ac.store.Audit(store.AuditSourceRegistry, username, action, detail, requestIP(r))
+	ac.store.AuditEvent(store.AuditLog{
+		Source: store.AuditSourceRegistry, Actor: username, Action: action, Detail: detail,
+		TargetRepository: m[1], Outcome: "success", IP: requestIP(r),
+	})
 }
 
 // requestIP extracts the client address, honoring X-Forwarded-For.
@@ -196,6 +213,9 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 	if p, ok := ac.cache.get(username, password); ok {
 		if p.expired(time.Now().UTC()) {
 			ac.cache.invalidate(username)
+			if p.robot && ac.activity.shouldLog(username, "robot_expired", "") {
+				ac.store.AuditEvent(store.AuditLog{Source: store.AuditSourceRegistry, Actor: username, Action: "robot_expired", Outcome: "denied"})
+			}
 			return perm{}, auth.ErrAuthenticationFailure
 		}
 		return p, nil
@@ -204,13 +224,14 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 	cred, err := ac.store.GetCredentialByUsername(ctx, username)
 	if err != nil {
 		if err == store.ErrNotFound {
-			// Equalize timing between unknown and known users.
-			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
-			return perm{}, auth.ErrAuthenticationFailure
+			return ac.authenticateOperator(ctx, username, password)
 		}
 		return perm{}, fmt.Errorf("dotgan: credential lookup: %w", err)
 	}
 	if cred.Disabled() || cred.Expired(time.Now().UTC()) {
+		if cred.CredentialType == "robot" && cred.Expired(time.Now().UTC()) && ac.activity.shouldLog(username, "robot_expired", "") {
+			ac.store.AuditEvent(store.AuditLog{Source: store.AuditSourceRegistry, Actor: username, Action: "robot_expired", Outcome: "denied"})
+		}
 		return perm{}, auth.ErrAuthenticationFailure
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(password)); err != nil {
@@ -218,10 +239,15 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 	}
 
 	p := perm{
-		pull:             cred.CanPull,
+		pullScope:        cred.PullScope,
+		pullRepositories: make(map[string]struct{}, len(cred.PullRepositories)),
 		pushScope:        cred.PushScope,
 		pushRepositories: make(map[string]struct{}, len(cred.PushRepositories)),
 		expiresAt:        cred.ExpiresAt,
+		robot:            cred.CredentialType == "robot",
+	}
+	for _, repository := range cred.PullRepositories {
+		p.pullRepositories[repository] = struct{}{}
 	}
 	for _, repository := range cred.PushRepositories {
 		p.pushRepositories[repository] = struct{}{}
@@ -237,6 +263,29 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		}
 	}()
 
+	return p, nil
+}
+
+func (ac *accessController) authenticateOperator(ctx context.Context, username, password string) (perm, error) {
+	user, err := ac.store.GetUserByUsername(ctx, username)
+	if err != nil {
+		if err == store.ErrNotFound {
+			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+			return perm{}, auth.ErrAuthenticationFailure
+		}
+		return perm{}, fmt.Errorf("dotgan: operator lookup: %w", err)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
+		return perm{}, auth.ErrAuthenticationFailure
+	}
+	p := perm{pullScope: store.PushScopeAll, pullRepositories: map[string]struct{}{}, pushScope: store.PushScopeNone, pushRepositories: map[string]struct{}{}}
+	if user.Role == store.RoleAdmin || user.Role == store.RoleDeveloper {
+		p.pushScope = store.PushScopeAll
+	}
+	if !user.Role.Valid() {
+		return perm{}, auth.ErrAuthenticationFailure
+	}
+	ac.cache.put(username, password, p)
 	return p, nil
 }
 

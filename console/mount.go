@@ -17,6 +17,7 @@ import (
 
 	"github.com/distribution/distribution/v3/configuration"
 	"github.com/distribution/distribution/v3/console/api"
+	"github.com/distribution/distribution/v3/console/quota"
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/console/web"
@@ -36,6 +37,7 @@ func init() {
 }
 
 func mount(config *configuration.Configuration, next http.Handler) http.Handler {
+	enableQuotaMiddleware(config)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -110,6 +112,18 @@ func mount(config *configuration.Configuration, next http.Handler) http.Handler 
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func enableQuotaMiddleware(config *configuration.Configuration) {
+	if config.Middleware == nil {
+		config.Middleware = map[string][]configuration.Middleware{}
+	}
+	for _, middleware := range config.Middleware["repository"] {
+		if middleware.Name == quota.MiddlewareName {
+			return
+		}
+	}
+	config.Middleware["repository"] = append(config.Middleware["repository"], configuration.Middleware{Name: quota.MiddlewareName})
 }
 
 // serveConsole runs the console's own HTTP server. It lives and dies with the

@@ -20,6 +20,41 @@ PUT|DELETE               /api/tag-immutability-rules/{id}
 
 Example body: `{"repositoryGlob":"production/*","tagGlob":"v[0-9]*"}`.
 
+## Tag retention
+
+Retention rules are repository-specific and start disabled. A rule may keep the
+most recent N tags by observed push time, permanently preserve tags matching a
+Go regular expression, and delete manifests that have remained untagged for a
+configured number of days. A zero keep count or zero untagged period disables
+that cleanup mode; with no rule, Dotgan deletes nothing.
+
+```text
+GET|POST                 /api/tag-retention-rules
+PUT|DELETE               /api/tag-retention-rules/{id}
+POST                     /api/tag-retention-rules/{id}/dry-run
+POST                     /api/tag-retention-rules/{id}/run
+```
+
+Create and policy-edit operations leave the rule disabled. Run the dry-run to
+record a preview before enabling it. Policy changes invalidate the preview and
+disable the rule again. Manual destructive execution additionally requires the
+`DELETE_RETENTION_CANDIDATES` confirmation value. Enabled rules are evaluated by
+the one-minute maintenance scheduler.
+
+Every candidate is checked with the tag-immutability policy immediately before
+deletion. Immutable tags always win. Tag cleanup uses the registry tag-delete
+operation, so sibling tags that point at the same digest remain intact. Each
+successful or failed deletion records the rule, repository, target, reason, and
+outcome in the audit log and emits a retention webhook event.
+
+Dotgan records push timestamps from in-process registry events. Tags that
+predate this tracking are discovered but have an unknown push time and are
+protected rather than assigned an invented timestamp. Untagged-manifest aging
+can only cover manifests observed by this event tracking, including manifests
+untagged by Dotgan. The Distribution HTTP API cannot enumerate historical
+untagged manifests or recover historical push times, so older unknown data must
+be handled by an explicit operator migration or GC review.
+
 ## Registry secret lifecycle
 
 `POST /api/secrets` accepts nullable `expiresAt`. `PATCH /api/secrets/{id}`
@@ -37,6 +72,55 @@ deduplicated globally and within each repository. A blob shared between
 repositories can still appear in both repository subtotals; the registry-wide
 logical total counts it once, and physical bytes are the authoritative on-disk
 figure.
+
+## Repository quotas
+
+Repositories are unlimited unless an Admin explicitly sets a byte limit. The
+console first pauses registry mutations and inventories the repository's
+currently tagged, referenced blobs, so enabling or changing a quota starts from
+a consistent known baseline.
+
+```text
+GET    /api/repository-quotas
+PUT    /api/repository-quota?repository=org/team/image
+DELETE /api/repository-quota?repository=org/team/image
+```
+
+The PUT body is `{"limitBytes":10737418240}`. DELETE removes enforcement and
+makes the repository unlimited; it does not delete registry content.
+
+Enforcement runs inside Dotgan's automatically installed Distribution
+repository middleware, not in the out-of-band console HTTP client. The wrapper
+reserves capacity in the shared console database immediately before
+`BlobWriter.Commit`. A commit that would exceed the limit is rejected before
+the storage driver's commit with the OCI Distribution `DENIED` code and a
+message containing current usage, the configured limit, and the proposed blob
+size. Monolithic blob puts use the same reservation path.
+
+Distribution cross-repository mounts normally create a link during upload
+creation and bypass `BlobWriter.Commit`. For a quota-enabled target repository,
+Dotgan disables that optimization and returns the standard upload fallback so
+the final commit is checked. Unlimited targets retain cross-repository mounts.
+
+Quota reservations are serialized by locking the repository quota row. Once a
+baseline is initialized, Dotgan processes that share the same PostgreSQL
+database therefore include concurrent commits in the check and do not
+intentionally allow a small concurrency overrun. SQLite serializes writes
+through its single Store connection. Quota creation and baseline refresh use
+the in-process mutation pause; an HA deployment must route those Admin actions
+through a maintenance window that pauses every registry replica. Temporary
+upload chunks are written before commit and can consume physical storage even
+when the final commit is denied; cancelled uploads must still be covered by
+normal upload cleanup. Direct storage edits or writers that bypass Dotgan can
+make accounting drift. Successful GC refreshes every configured baseline while
+the destructive-GC mutation pause is still held.
+
+The baseline inventory uses the Distribution HTTP API, which cannot enumerate
+historical untagged uploads. Pre-existing untagged blobs are therefore not
+included until they become referenced or are removed by GC. Blob commits made
+after quota activation are tracked even before a manifest references them.
+Review this limitation and run GC before setting a tight quota on an existing
+repository.
 
 ```text
 POST /api/maintenance/gc
@@ -79,6 +163,55 @@ For PostgreSQL omit `--sqlite` and set `DOTGAN_DATABASE_URL` in the process
 environment. Always run `verify` before moving backups off-host and perform a
 periodic restore drill. Database and blobs cannot be atomically restored as one
 cross-system transaction, so keep the registry stopped until both complete.
+
+### PostgreSQL restore drill
+
+Treat a backup as usable only after restoring it into a newly created empty
+database. Use isolated source and restore databases and an isolated registry
+storage path. Load `DOTGAN_DATABASE_URL` through the host's secret manager or
+masked environment setup; do not put connection credentials in command
+arguments, URLs in shell history, or logs.
+
+1. Install `pg_dump` and `pg_restore` with the same major version as the source
+   and restore PostgreSQL servers. Record all three versions before the drill.
+2. Stop registry writes and run `dotgan-backup backup --offline`, then
+   `dotgan-backup verify`.
+3. Check `manifest.json`, the `PGDMP` magic bytes, archive size, checksums, and
+   `pg_restore --list` output. The archive must contain `TABLE DATA` entries for
+   all console tables, including `schema_migration`.
+4. Point `DOTGAN_DATABASE_URL` at a completely new database with no application
+   tables. Run `dotgan-backup restore --offline --confirm RESTORE` against an
+   isolated empty storage directory.
+5. Compare actual values for credentials, tag immutability rules, webhooks,
+   scan settings/results, and audit entries. Verify a restored registry
+   credential still authenticates, an invalid webhook-delivery foreign key is
+   rejected, and a new UUID-keyed row can be inserted after restore.
+6. Start the registry process against the restored database. Require a healthy
+   console endpoint, authenticate, and query the secret, immutability, webhook,
+   scan, and audit lists before accepting the backup.
+
+The repository integration drill is `TestPostgresBackupRestoreRoundTrip`. It
+requires distinct `DOTGAN_TEST_POSTGRES_SOURCE_URL` and
+`DOTGAN_TEST_POSTGRES_RESTORE_URL` values. Set
+`DOTGAN_TEST_REGISTRY_BINARY` to also start the real registry/console process.
+
+The September 8, 2026 drill used PostgreSQL and client tools 18.6. The current
+regression archive was approximately 42 KiB with one filesystem test object and
+table-data entries for all 20 console schema tables, including repository quota
+state. Restore into a separate empty database succeeded, all seeded values
+matched, the credential hash still authenticated, foreign keys remained active,
+a post-restore insert succeeded, and the restored console returned all required
+lists. A deliberate PostgreSQL 18.6 `pg_dump` to PostgreSQL 16.15 restore failed
+on `SET transaction_timeout = 0`; this is why matching client/server majors is a
+hard prerequisite, not a recommendation.
+
+Dotgan currently has no decryptable application-level ciphertext or separate
+encryption-key backup. Console and registry passwords are one-way bcrypt hashes;
+the drill verifies authentication against the restored hash. Webhook signing
+secrets and the generated session JWT secret are stored as plaintext database
+values and are therefore carried inside `console.pgdump`. Protect backup media
+as production secret material. Adding application-level encryption at rest and
+an independently backed-up key lifecycle remains separate security work.
 
 ## Webhooks
 

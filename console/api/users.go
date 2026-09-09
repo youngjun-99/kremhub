@@ -1,14 +1,45 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"net/mail"
+	"strings"
+	"unicode"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
+	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
 )
 
-const minPasswordLen = 8
+const minPasswordLen = 12
+
+func validateConsolePassword(password string) bool {
+	if len(password) < minPasswordLen {
+		return false
+	}
+	var lower, upper, digit, symbol bool
+	for _, r := range password {
+		switch {
+		case unicode.IsLower(r):
+			lower = true
+		case unicode.IsUpper(r):
+			upper = true
+		case unicode.IsDigit(r):
+			digit = true
+		default:
+			symbol = true
+		}
+	}
+	return lower && upper && digit && symbol
+}
+
+func normalizeEmail(raw string) (string, bool) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	parsed, err := mail.ParseAddress(email)
+	return email, err == nil && parsed.Address == email && len(email) <= 254
+}
 
 func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := h.store.ListUsers(r.Context())
@@ -25,23 +56,46 @@ func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"displayName"`
-		Password    string `json:"password"`
+		Username    string     `json:"username"`
+		Email       string     `json:"email"`
+		DisplayName string     `json:"displayName"`
+		Password    string     `json:"password"`
+		Role        store.Role `json:"role"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
+	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
 	if !usernamePattern.MatchString(req.Username) {
 		writeError(w, http.StatusBadRequest, "username must be lowercase alphanumeric with ._- (2-64 chars)")
 		return
 	}
 	// Console passwords are operator-chosen (non-generated), unlike registry secrets.
-	if len(req.Password) < minPasswordLen {
-		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+	if !validateConsolePassword(req.Password) {
+		writeError(w, http.StatusBadRequest, "password must be at least 12 characters and include upper, lower, number, and symbol")
 		return
 	}
+	if req.Role == "" {
+		req.Role = store.RoleDeveloper
+	}
+	if !req.Role.Valid() {
+		writeError(w, http.StatusBadRequest, "role must be admin or developer")
+		return
+	}
+	email := ""
+	if strings.TrimSpace(req.Email) != "" {
+		var ok bool
+		email, ok = normalizeEmail(req.Email)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "valid email is required")
+			return
+		}
+	}
 	if _, err := h.store.GetUserByUsername(r.Context(), req.Username); err == nil {
+		writeError(w, http.StatusConflict, "username already exists")
+		return
+	}
+	if _, err := h.store.GetCredentialByUsername(r.Context(), req.Username); err == nil {
 		writeError(w, http.StatusConflict, "username already exists")
 		return
 	}
@@ -53,13 +107,16 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user := &store.ConsoleUser{
 		Username:     req.Username,
+		Email:        email,
 		DisplayName:  req.DisplayName,
+		Role:         req.Role,
 		PasswordHash: string(hash),
 	}
 	if err := h.store.CreateUser(r.Context(), user); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.recordAudit(r, "", "operator_create", "", "success", "user="+user.ID+" role="+string(user.Role))
 	writeJSON(w, http.StatusCreated, map[string]any{"user": toUserView(user)})
 }
 
@@ -74,9 +131,12 @@ func (h *Handler) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalFrom(r)
+	oldUsername := p.User.Username
 
 	if req.Username != nil && *req.Username != p.User.Username {
-		if !usernamePattern.MatchString(*req.Username) {
+		normalized := strings.ToLower(strings.TrimSpace(*req.Username))
+		req.Username = &normalized
+		if !usernamePattern.MatchString(normalized) {
 			writeError(w, http.StatusBadRequest, "username must be lowercase alphanumeric with ._- (2-64 chars)")
 			return
 		}
@@ -98,6 +158,7 @@ func (h *Handler) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 
 	// Sessions stay valid (they reference the user id); just refresh the cache.
 	h.sessions.InvalidateUser(p.User.ID)
+	dotganauth.Invalidate(oldUsername)
 
 	user, err := h.store.GetUser(r.Context(), p.User.ID)
 	if err != nil {
@@ -109,15 +170,41 @@ func (h *Handler) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		DisplayName string `json:"displayName"`
+		DisplayName *string     `json:"displayName"`
+		Role        *store.Role `json:"role"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := h.store.UpdateUserDisplayName(r.Context(), id, req.DisplayName); err != nil {
-		writeStoreError(w, err)
+	if req.DisplayName == nil && req.Role == nil {
+		writeError(w, http.StatusBadRequest, "displayName or role is required")
 		return
+	}
+	if req.DisplayName != nil {
+		if err := h.store.UpdateUserDisplayName(r.Context(), id, *req.DisplayName); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	}
+	if req.Role != nil {
+		if !req.Role.Valid() {
+			writeError(w, http.StatusBadRequest, "role must be admin or developer")
+			return
+		}
+		if err := h.store.UpdateUserRole(r.Context(), id, *req.Role); err != nil {
+			if errors.Is(err, store.ErrLastAdmin) {
+				writeError(w, http.StatusConflict, "cannot demote the last admin")
+				return
+			}
+			writeStoreError(w, err)
+			return
+		}
+		h.sessions.InvalidateUser(id)
+		if changed, err := h.store.GetUser(r.Context(), id); err == nil {
+			dotganauth.Invalidate(changed.Username)
+		}
+		h.recordAudit(r, "", "role_change", "", "success", "user="+id+" role="+string(*req.Role))
 	}
 	user, err := h.store.GetUser(r.Context(), id)
 	if err != nil {
@@ -144,10 +231,15 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.DeleteUser(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrLastAdmin) {
+			writeError(w, http.StatusConflict, "cannot delete the last admin")
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}
 	h.sessions.RevokeUserSessions(r.Context(), id, "")
+	h.recordAudit(r, "", "operator_delete", "", "success", "user="+id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -164,8 +256,8 @@ func (h *Handler) handleChangeMyPassword(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "current password is incorrect")
 		return
 	}
-	if len(req.New) < minPasswordLen {
-		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+	if !validateConsolePassword(req.New) {
+		writeError(w, http.StatusBadRequest, "password must be at least 12 characters and include upper, lower, number, and symbol")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.New), bcrypt.DefaultCost)
@@ -185,5 +277,6 @@ func (h *Handler) handleChangeMyPassword(w http.ResponseWriter, r *http.Request)
 	// Drop the current session's cached user snapshot too, so the next
 	// request (e.g. /api/auth/me) sees must_change_password cleared.
 	h.sessions.InvalidateUser(p.User.ID)
+	dotganauth.Invalidate(p.User.Username)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

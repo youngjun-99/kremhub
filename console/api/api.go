@@ -27,8 +27,11 @@ type Handler struct {
 	storageRoot string // filesystem storage root ("" for other drivers)
 	mux         *http.ServeMux
 	jobs        *maintenanceJobs
+	retention   *retentionEngine
+	quotas      *quotaManager
 	webhooks    *webhookManager
 	scans       *scanManager
+	routeSpecs  []routeSpec
 }
 
 // New builds the console API. registryAddr is the registry's own HTTP address
@@ -41,7 +44,9 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 		registry:    newRegistryClient(registryAddr, registryTLS),
 		storageRoot: storageRoot,
 	}
-	h.jobs = newMaintenanceJobs(s, storageRoot)
+	h.retention = newRetentionEngine(s, h.registry)
+	h.quotas = newQuotaManager(s, h.registry)
+	h.jobs = newMaintenanceJobs(s, storageRoot, h.retention, h.quotas)
 	h.webhooks = newWebhookManager(s)
 	systemUsername, systemPassword := dotganauth.SystemCredential()
 	h.scans = newScanManager(s, trivyRunner{
@@ -52,59 +57,76 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
-	mux.HandleFunc("POST /api/auth/logout", h.auth(h.handleLogout))
-	mux.HandleFunc("GET /api/auth/me", h.auth(h.handleMe))
-
-	mux.HandleFunc("GET /api/secrets", h.auth(h.handleListSecrets))
-	mux.HandleFunc("POST /api/secrets", h.auth(h.handleCreateSecret))
-	mux.HandleFunc("PATCH /api/secrets/{id}", h.auth(h.handleUpdateSecret))
-	mux.HandleFunc("POST /api/secrets/{id}/rotate", h.auth(h.handleRotateSecret))
-	mux.HandleFunc("DELETE /api/secrets/{id}", h.auth(h.handleDeleteSecret))
-	mux.HandleFunc("GET /api/tag-immutability-rules", h.auth(h.handleListTagRules))
-	mux.HandleFunc("POST /api/tag-immutability-rules", h.auth(h.handleCreateTagRule))
-	mux.HandleFunc("PUT /api/tag-immutability-rules/{id}", h.auth(h.handleUpdateTagRule))
-	mux.HandleFunc("DELETE /api/tag-immutability-rules/{id}", h.auth(h.handleDeleteTagRule))
-
-	mux.HandleFunc("GET /api/users", h.auth(h.handleListUsers))
-	mux.HandleFunc("POST /api/users", h.auth(h.handleCreateUser))
-	mux.HandleFunc("PATCH /api/users/me", h.auth(h.handleUpdateMe))
-	mux.HandleFunc("PATCH /api/users/{id}", h.auth(h.handleUpdateUser))
-	mux.HandleFunc("DELETE /api/users/{id}", h.auth(h.handleDeleteUser))
-	mux.HandleFunc("POST /api/users/me/password", h.auth(h.handleChangeMyPassword))
-
-	mux.HandleFunc("GET /api/sessions", h.auth(h.handleListSessions))
-	mux.HandleFunc("DELETE /api/sessions/{id}", h.auth(h.handleRevokeSession))
-
-	mux.HandleFunc("GET /api/settings", h.auth(h.handleGetSettings))
-	mux.HandleFunc("PUT /api/settings", h.auth(h.handleUpdateSettings))
-
-	mux.HandleFunc("GET /api/logs", h.auth(h.handleListLogs))
-
-	mux.HandleFunc("GET /api/repositories", h.auth(h.handleListRepositories))
-	mux.HandleFunc("DELETE /api/repository", h.auth(h.handleDeleteRepository))
-	mux.HandleFunc("GET /api/repo-policy", h.auth(h.handleGetRepoPolicy))
-	mux.HandleFunc("PUT /api/repo-policy", h.auth(h.handleSetRepoPolicy))
-	mux.HandleFunc("POST /api/maintenance/cleanup", h.auth(h.handleCleanupNow))
-	mux.HandleFunc("POST /api/maintenance/gc", h.auth(h.handleCreateGCRun))
-	mux.HandleFunc("GET /api/maintenance/gc/runs", h.auth(h.handleListGCRuns))
-	mux.HandleFunc("GET /api/maintenance/gc/settings", h.auth(h.handleGetGCSettings))
-	mux.HandleFunc("PUT /api/maintenance/gc/settings", h.auth(h.handlePutGCSettings))
-	mux.HandleFunc("GET /api/storage/usage", h.auth(h.handleStorageUsage))
-	mux.HandleFunc("GET /api/webhooks", h.auth(h.handleListWebhooks))
-	mux.HandleFunc("POST /api/webhooks", h.auth(h.handleCreateWebhook))
-	mux.HandleFunc("PUT /api/webhooks/{id}", h.auth(h.handleUpdateWebhook))
-	mux.HandleFunc("DELETE /api/webhooks/{id}", h.auth(h.handleDeleteWebhook))
-	mux.HandleFunc("POST /api/webhooks/{id}/rotate", h.auth(h.handleRotateWebhook))
-	mux.HandleFunc("GET /api/webhooks/{id}/deliveries", h.auth(h.handleListWebhookDeliveries))
-	mux.HandleFunc("POST /api/scans", h.auth(h.handleTriggerScan))
-	mux.HandleFunc("GET /api/scans", h.auth(h.handleListScans))
-	mux.HandleFunc("GET /api/scans/{id}", h.auth(h.handleGetScan))
-	mux.HandleFunc("GET /api/scan-settings", h.auth(h.handleGetScanSettings))
-	mux.HandleFunc("PUT /api/scan-settings", h.auth(h.handlePutScanSettings))
-	mux.HandleFunc("GET /api/tags", h.auth(h.handleListTags))
-	mux.HandleFunc("GET /api/manifest", h.auth(h.handleGetManifest))
-	mux.HandleFunc("DELETE /api/manifest", h.auth(h.handleDeleteManifest))
+	routes := []struct {
+		spec    routeSpec
+		handler http.HandlerFunc
+	}{
+		{routeSpec{Pattern: "POST /api/auth/login", Public: true}, h.handleLogin},
+		{routeSpec{Pattern: "POST /api/auth/logout", Roles: allOperators()}, h.handleLogout},
+		{routeSpec{Pattern: "GET /api/auth/me", Roles: allOperators()}, h.handleMe},
+		{routeSpec{Pattern: "GET /api/secrets", Roles: developers()}, h.handleListSecrets},
+		{routeSpec{Pattern: "POST /api/secrets", Roles: developers()}, h.handleCreateSecret},
+		{routeSpec{Pattern: "PATCH /api/secrets/{id}", Roles: developers()}, h.handleUpdateSecret},
+		{routeSpec{Pattern: "POST /api/secrets/{id}/rotate", Roles: developers()}, h.handleRotateSecret},
+		{routeSpec{Pattern: "DELETE /api/secrets/{id}", Roles: developers()}, h.handleDeleteSecret},
+		{routeSpec{Pattern: "GET /api/tag-immutability-rules", Roles: developers()}, h.handleListTagRules},
+		{routeSpec{Pattern: "POST /api/tag-immutability-rules", Roles: developers()}, h.handleCreateTagRule},
+		{routeSpec{Pattern: "PUT /api/tag-immutability-rules/{id}", Roles: developers()}, h.handleUpdateTagRule},
+		{routeSpec{Pattern: "DELETE /api/tag-immutability-rules/{id}", Roles: developers()}, h.handleDeleteTagRule},
+		{routeSpec{Pattern: "GET /api/tag-retention-rules", Roles: admins()}, h.handleListTagRetentionRules},
+		{routeSpec{Pattern: "POST /api/tag-retention-rules", Roles: admins()}, h.handleCreateTagRetentionRule},
+		{routeSpec{Pattern: "PUT /api/tag-retention-rules/{id}", Roles: admins()}, h.handleUpdateTagRetentionRule},
+		{routeSpec{Pattern: "DELETE /api/tag-retention-rules/{id}", Roles: admins()}, h.handleDeleteTagRetentionRule},
+		{routeSpec{Pattern: "POST /api/tag-retention-rules/{id}/dry-run", Roles: admins()}, h.handlePreviewTagRetentionRule},
+		{routeSpec{Pattern: "POST /api/tag-retention-rules/{id}/run", Roles: admins()}, h.handleRunTagRetentionRule},
+		{routeSpec{Pattern: "GET /api/users", Roles: admins()}, h.handleListUsers},
+		{routeSpec{Pattern: "POST /api/users", Roles: admins()}, h.handleCreateUser},
+		{routeSpec{Pattern: "PATCH /api/users/me", Roles: developers()}, h.handleUpdateMe},
+		{routeSpec{Pattern: "PATCH /api/users/{id}", Roles: admins()}, h.handleUpdateUser},
+		{routeSpec{Pattern: "DELETE /api/users/{id}", Roles: admins()}, h.handleDeleteUser},
+		{routeSpec{Pattern: "POST /api/users/me/password", Roles: developers()}, h.handleChangeMyPassword},
+		{routeSpec{Pattern: "GET /api/sessions", Roles: developers()}, h.handleListSessions},
+		{routeSpec{Pattern: "DELETE /api/sessions/{id}", Roles: developers()}, h.handleRevokeSession},
+		{routeSpec{Pattern: "GET /api/settings", Roles: admins()}, h.handleGetSettings},
+		{routeSpec{Pattern: "PUT /api/settings", Roles: admins()}, h.handleUpdateSettings},
+		{routeSpec{Pattern: "GET /api/logs", Roles: admins()}, h.handleListLogs},
+		{routeSpec{Pattern: "GET /api/robots", Roles: admins()}, h.handleListRobots},
+		{routeSpec{Pattern: "POST /api/robots", Roles: admins()}, h.handleCreateRobot},
+		{routeSpec{Pattern: "PATCH /api/robots/{id}", Roles: admins()}, h.handleUpdateRobot},
+		{routeSpec{Pattern: "POST /api/robots/{id}/rotate", Roles: admins()}, h.handleRotateRobot},
+		{routeSpec{Pattern: "DELETE /api/robots/{id}", Roles: admins()}, h.handleDeleteRobot},
+		{routeSpec{Pattern: "GET /api/repositories", Roles: allOperators()}, h.handleListRepositories},
+		{routeSpec{Pattern: "DELETE /api/repository", Roles: admins()}, h.handleDeleteRepository},
+		{routeSpec{Pattern: "GET /api/repo-policy", Roles: admins()}, h.handleGetRepoPolicy},
+		{routeSpec{Pattern: "PUT /api/repo-policy", Roles: admins()}, h.handleSetRepoPolicy},
+		{routeSpec{Pattern: "POST /api/maintenance/cleanup", Roles: admins()}, h.handleCleanupNow},
+		{routeSpec{Pattern: "POST /api/maintenance/gc", Roles: admins()}, h.handleCreateGCRun},
+		{routeSpec{Pattern: "GET /api/maintenance/gc/runs", Roles: admins()}, h.handleListGCRuns},
+		{routeSpec{Pattern: "GET /api/maintenance/gc/settings", Roles: admins()}, h.handleGetGCSettings},
+		{routeSpec{Pattern: "PUT /api/maintenance/gc/settings", Roles: admins()}, h.handlePutGCSettings},
+		{routeSpec{Pattern: "GET /api/storage/usage", Roles: admins()}, h.handleStorageUsage},
+		{routeSpec{Pattern: "GET /api/repository-quotas", Roles: admins()}, h.handleListRepositoryQuotas},
+		{routeSpec{Pattern: "PUT /api/repository-quota", Roles: admins()}, h.handleSetRepositoryQuota},
+		{routeSpec{Pattern: "DELETE /api/repository-quota", Roles: admins()}, h.handleDeleteRepositoryQuota},
+		{routeSpec{Pattern: "GET /api/webhooks", Roles: admins()}, h.handleListWebhooks},
+		{routeSpec{Pattern: "POST /api/webhooks", Roles: admins()}, h.handleCreateWebhook},
+		{routeSpec{Pattern: "PUT /api/webhooks/{id}", Roles: admins()}, h.handleUpdateWebhook},
+		{routeSpec{Pattern: "DELETE /api/webhooks/{id}", Roles: admins()}, h.handleDeleteWebhook},
+		{routeSpec{Pattern: "POST /api/webhooks/{id}/rotate", Roles: admins()}, h.handleRotateWebhook},
+		{routeSpec{Pattern: "GET /api/webhooks/{id}/deliveries", Roles: admins()}, h.handleListWebhookDeliveries},
+		{routeSpec{Pattern: "POST /api/scans", Roles: developers()}, h.handleTriggerScan},
+		{routeSpec{Pattern: "GET /api/scans", Roles: allOperators()}, h.handleListScans},
+		{routeSpec{Pattern: "GET /api/scans/{id}", Roles: allOperators()}, h.handleGetScan},
+		{routeSpec{Pattern: "GET /api/scan-settings", Roles: allOperators()}, h.handleGetScanSettings},
+		{routeSpec{Pattern: "PUT /api/scan-settings", Roles: admins()}, h.handlePutScanSettings},
+		{routeSpec{Pattern: "GET /api/tags", Roles: allOperators()}, h.handleListTags},
+		{routeSpec{Pattern: "GET /api/manifest", Roles: allOperators()}, h.handleGetManifest},
+		{routeSpec{Pattern: "DELETE /api/manifest", Roles: admins()}, h.handleDeleteManifest},
+	}
+	for _, route := range routes {
+		h.routeSpecs = append(h.routeSpecs, route.spec)
+		mux.HandleFunc(route.spec.Pattern, h.authorize(route.spec, route.handler))
+	}
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown api route")
@@ -124,25 +146,6 @@ var principalKey contextKey
 func principalFrom(r *http.Request) *session.Principal {
 	p, _ := r.Context().Value(principalKey).(*session.Principal)
 	return p
-}
-
-// auth wraps a handler with cookie-JWT session verification.
-func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(CookieName)
-		if err != nil || cookie.Value == "" {
-			writeError(w, http.StatusUnauthorized, "not logged in")
-			return
-		}
-		p, err := h.sessions.Verify(r.Context(), cookie.Value)
-		if err != nil {
-			clearSessionCookie(w, r)
-			writeError(w, http.StatusUnauthorized, "session expired")
-			return
-		}
-		ctx := contextWithPrincipal(r.Context(), p)
-		next(w, r.WithContext(ctx))
-	}
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {

@@ -7,27 +7,21 @@ export function Logs() {
   const { t } = useLang();
   const [logs, setLogs] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  const [actor, setActor] = useState("");
+  const [action, setAction] = useState("");
+  const [repository, setRepository] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [cursor, setCursor] = useState("");
 
-  const load = useCallback(() => {
+  const load = useCallback((next = "", append = false) => {
     api
-      .listLogs(300)
-      .then((r) => setLogs(r.logs))
+      .listLogs({ actor, action, targetRepository: repository, outcome, from: from ? new Date(from).toISOString() : undefined, to: to ? new Date(to).toISOString() : undefined, cursor: next })
+      .then((r) => { setLogs((old) => append && old ? [...old, ...r.logs] : r.logs); setCursor(r.nextCursor); })
       .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
-  }, []);
+  }, [actor, action, repository, outcome, from, to]);
   useEffect(load, [load]);
-
-  const q = filter.trim().toLowerCase();
-  const visible =
-    logs === null
-      ? null
-      : q === ""
-        ? logs
-        : logs.filter((l) =>
-            [l.actor, l.action, l.detail, l.ip].some((v) =>
-              v.toLowerCase().includes(q),
-            ),
-          );
 
   return (
     <div>
@@ -37,14 +31,7 @@ export function Logs() {
           <p className="mt-0.5 text-[13px] text-muted">{t("logsDesc")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <input
-            className="field w-52"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={t("filterLogs")}
-            spellCheck={false}
-          />
-          <button className="btn" onClick={load}>
+          <button className="btn" onClick={() => load()}>
             {t("refresh")}
           </button>
         </div>
@@ -52,9 +39,19 @@ export function Logs() {
 
       <ErrorLine error={error} />
 
-      {visible === null ? (
+      <form className="panel mb-4 grid gap-3 p-4 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void load(); }}>
+        <input className="field" value={actor} onChange={(e) => setActor(e.target.value)} placeholder={t("colActor")} />
+        <input className="field" value={action} onChange={(e) => setAction(e.target.value)} placeholder={t("colAction")} />
+        <input className="field" value={repository} onChange={(e) => setRepository(e.target.value)} placeholder={t("repository")} />
+        <select className="field" value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">{t("allOutcomes")}</option><option value="success">success</option><option value="failure">failure</option><option value="denied">denied</option></select>
+        <input className="field" type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <input className="field" type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
+        <button className="btn btn-primary sm:col-span-3">{t("filter")}</button>
+      </form>
+
+      {logs === null ? (
         <Loading />
-      ) : visible.length === 0 ? (
+      ) : logs.length === 0 ? (
         <EmptyState>{t("logsEmpty")}</EmptyState>
       ) : (
         <div className="panel overflow-x-auto">
@@ -69,7 +66,7 @@ export function Logs() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((l) => (
+              {logs.map((l) => (
                 <tr key={l.id}>
                   <td className="whitespace-nowrap text-muted" title={formatDate(l.createdAt)}>
                     {formatWhen(l.createdAt)}
@@ -80,8 +77,8 @@ export function Logs() {
                       {l.action}
                     </span>
                   </td>
-                  <td className="max-w-72 truncate font-mono text-[12.5px] text-muted" title={l.detail}>
-                    {l.detail || "—"}
+                  <td className="max-w-72 truncate font-mono text-[12.5px] text-muted" title={`${l.targetRepository} ${l.detail}`}>
+                    {[l.targetRepository, l.detail].filter(Boolean).join(":") || "—"} <span className="badge ml-1">{l.outcome}</span>
                   </td>
                   <td className="whitespace-nowrap text-muted">{l.ip || "—"}</td>
                 </tr>
@@ -90,6 +87,7 @@ export function Logs() {
           </table>
         </div>
       )}
+      {cursor && <button className="btn mt-4" onClick={() => load(cursor, true)}>{t("loadMore")}</button>}
     </div>
   );
 }

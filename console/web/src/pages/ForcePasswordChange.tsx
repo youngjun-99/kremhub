@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, type User } from "../api";
 import { LangToggle, useLang } from "../i18n";
+import { validConsolePassword } from "../password";
 import { ErrorLine, Field } from "../ui";
 
 /**
@@ -81,7 +82,7 @@ export function ForcePasswordChange({ user, onDone }: { user: User; onDone: () =
           </Field>
           <button
             className="btn btn-primary mt-2 w-full"
-            disabled={busy || !current || next.length < 8 || !confirm}
+            disabled={busy || !current || !validConsolePassword(next) || !confirm}
           >
             {busy ? "…" : t("setPasswordContinue")}
           </button>

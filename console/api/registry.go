@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -11,12 +12,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	registryclient "github.com/distribution/distribution/v3/internal/client"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
 	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
+	"github.com/distribution/reference"
 )
 
 // registryClient calls the registry's own /v2/ API over loopback using the
@@ -25,6 +29,15 @@ import (
 type registryClient struct {
 	base string
 	http *http.Client
+}
+
+type authenticatedRoundTripper struct{ next http.RoundTripper }
+
+func (t authenticatedRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	clone := r.Clone(r.Context())
+	clone.Header = r.Header.Clone()
+	clone.SetBasicAuth(dotganauth.SystemCredential())
+	return t.next.RoundTrip(clone)
 }
 
 func newRegistryClient(addr string, useTLS bool) *registryClient {
@@ -217,6 +230,34 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 	return info, nil
 }
 
+func (c *registryClient) repositoryBlobs(repo string) (map[string]int64, error) {
+	tags, err := c.tags(repo)
+	if err != nil {
+		repositories, catalogErr := c.catalog()
+		if catalogErr == nil && !slices.Contains(repositories, repo) {
+			return map[string]int64{}, nil
+		}
+		return nil, err
+	}
+	blobs := map[string]int64{}
+	for _, tag := range tags {
+		info, err := c.manifest(repo, tag)
+		if err != nil {
+			return nil, err
+		}
+		manifestBlobs := info.Blobs
+		if len(manifestBlobs) == 0 {
+			manifestBlobs = map[string]int64{info.Digest: info.TotalSize}
+		}
+		for digest, size := range manifestBlobs {
+			if size > blobs[digest] {
+				blobs[digest] = size
+			}
+		}
+	}
+	return blobs, nil
+}
+
 // resolveDigest returns the manifest digest for a tag via HEAD.
 func (c *registryClient) resolveDigest(repo, tag string) (string, error) {
 	req, err := http.NewRequest(http.MethodHead, c.base+"/v2/"+repo+"/manifests/"+tag, nil)
@@ -255,6 +296,21 @@ func (c *registryClient) deleteDigest(repo, digest string) error {
 		return fmt.Errorf("registry DELETE manifest: %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	return nil
+}
+
+// untag removes only one tag association. It deliberately uses the shared
+// distribution HTTP client TagService rather than deleting a digest, since a
+// retention rule must not remove sibling tags that point at the same manifest.
+func (c *registryClient) untag(ctx context.Context, repo, tag string) error {
+	named, err := reference.WithName(repo)
+	if err != nil {
+		return err
+	}
+	repository, err := registryclient.NewRepository(named, c.base, authenticatedRoundTripper{next: c.http.Transport})
+	if err != nil {
+		return err
+	}
+	return repository.Tags(ctx).Untag(ctx, tag)
 }
 
 // deleteManifest deletes the manifest a tag points at. Note: this removes the
