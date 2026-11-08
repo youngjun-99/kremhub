@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, formatDate, formatWhen, type Session } from "../api";
 import { useLang } from "../i18n";
-import { Confirm, EmptyState, ErrorLine, Loading } from "../ui";
+import { Confirm, EmptyState, ErrorLine, Loading, PageHeader } from "../ui";
 
 export function Sessions() {
   const { t } = useLang();
@@ -18,10 +18,7 @@ export function Sessions() {
 
   return (
     <div>
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold text-ink">{t("sessionsTitle")}</h2>
-        <p className="mt-0.5 text-[13px] text-muted">{t("sessionsDesc")}</p>
-      </div>
+      <PageHeader level={2} title={t("sessionsTitle")} desc={t("sessionsDesc")} />
 
       <ErrorLine error={error} />
 
@@ -35,7 +32,7 @@ export function Sessions() {
             <thead>
               <tr>
                 <th>{t("session")}</th>
-                <th>ip</th>
+                <th>{t("colIp")}</th>
                 <th>{t("agent")}</th>
                 <th>{t("opened")}</th>
                 <th>{t("lastSeen")}</th>
@@ -46,29 +43,31 @@ export function Sessions() {
             <tbody>
               {sessions.map((s) => (
                 <tr key={s.id}>
-                  <td>
-                    <span className="text-muted">{s.id.slice(0, 8)}</span>
-                    {s.current && <span className="badge badge-ok ml-2">{t("thisOne")}</span>}
+                  <td className="cell-nowrap">
+                    <span className="font-mono text-[12.5px] text-muted">{s.id.slice(0, 8)}</span>
+                    {s.current && <span className="badge badge-accent ml-2">{t("thisOne")}</span>}
                   </td>
-                  <td className="text-muted">{s.ip || "—"}</td>
+                  <td className="cell-nowrap font-mono text-[12.5px] text-muted">{s.ip || "—"}</td>
                   <td className="max-w-64 truncate text-[13px] text-muted" title={s.userAgent}>
                     {s.userAgent || "—"}
                   </td>
-                  <td className="text-muted" title={formatDate(s.createdAt)}>
+                  <td className="cell-nowrap text-muted" title={formatDate(s.createdAt)}>
                     {formatWhen(s.createdAt)}
                   </td>
-                  <td className="text-muted" title={formatDate(s.lastSeenAt)}>
+                  <td className="cell-nowrap text-muted" title={formatDate(s.lastSeenAt)}>
                     {formatWhen(s.lastSeenAt)}
                   </td>
-                  <td className="text-muted" title={formatDate(s.expiresAt)}>
+                  <td className="cell-nowrap text-muted" title={formatDate(s.expiresAt)}>
                     {formatWhen(s.expiresAt)}
                   </td>
-                  <td className="text-right">
+                  <td className="cell-actions">
                     {!s.current && (
                       <Confirm
-                        message={t("sure")}
+                        message={t("revokeSessionWarn")}
                         action={t("revoke")}
+                        target={s.id.slice(0, 8)}
                         danger
+                        small
                         onConfirm={async () => {
                           try {
                             await api.revokeSession(s.id);

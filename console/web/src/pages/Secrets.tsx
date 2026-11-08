@@ -8,7 +8,10 @@ import {
   type Secret,
 } from "../api";
 import { useLang } from "../i18n";
+import { Icon } from "../icons";
+import { useRegistryHost } from "../registry";
 import {
+  Callout,
   Confirm,
   CopyButton,
   EmptyState,
@@ -16,6 +19,7 @@ import {
   Field,
   Loading,
   Modal,
+  PageHeader,
 } from "../ui";
 
 function normalizeRepositories(values: string[]): string[] {
@@ -86,12 +90,12 @@ function ExpiryState({ secret }: { secret: Secret }) {
   return (
     <div>
       <span
-        className={`badge ${expired ? "badge-danger" : soon ? "badge-amber" : "badge-ok"}`}
+        className={`badge ${expired ? "badge-danger" : soon ? "badge-warn" : "badge-ok"}`}
       >
         {expired ? t("expired") : soon ? t("expiresSoon") : t("active")}
       </span>
       <p
-        className="mt-1 text-xs text-muted"
+        className="mt-1 whitespace-nowrap text-xs text-muted"
         title={formatDate(secret.expiresAt)}
       >
         {formatWhen(secret.expiresAt)}
@@ -138,7 +142,7 @@ function PushAccessEditor({
   return (
     <fieldset className="mb-4">
       <legend className="microlabel mb-1.5">{t("pushScopeLabel")}</legend>
-      <p className="mb-2 font-sans text-xs text-faint">{t("accessHint")}</p>
+      <p className="mb-2 font-sans text-xs text-muted">{t("accessHint")}</p>
       <div className="grid gap-2 sm:grid-cols-3">
         {options.map((option) => {
           const selected = scope === option.value;
@@ -147,7 +151,7 @@ function PushAccessEditor({
               key={option.value}
               className={`cursor-pointer rounded-lg border px-3 py-2.5 transition-colors ${
                 selected
-                  ? "border-amber bg-amber/5"
+                  ? "border-accent bg-accent/5"
                   : "border-line hover:border-line-hi"
               }`}
             >
@@ -158,11 +162,11 @@ function PushAccessEditor({
                   value={option.value}
                   checked={selected}
                   onChange={() => onScopeChange(option.value)}
-                  className="accent-amber"
+                  className="accent-primary-600"
                 />
                 {option.label}
               </span>
-              <span className="mt-1 block pl-5 font-sans text-[11px] leading-4 text-faint">
+              <span className="mt-1 block pl-5 font-sans text-[11px] leading-4 text-muted">
                 {option.hint}
               </span>
             </label>
@@ -209,7 +213,7 @@ function PushAccessEditor({
           </div>
           <p
             id={`${idPrefix}-repository-hint`}
-            className="mt-1 font-sans text-xs text-faint"
+            className="mt-1 font-sans text-xs text-muted"
           >
             {t("repositoryNameHint")}
           </p>
@@ -237,7 +241,7 @@ function PushAccessEditor({
                   </span>
                   <button
                     type="button"
-                    className="-mr-1 rounded px-1 text-faint hover:text-danger"
+                    className="-mr-1 rounded px-1 text-muted hover:text-danger"
                     onClick={() =>
                       onRepositoriesChange(
                         repositories.filter((item) => item !== repository),
@@ -262,33 +266,33 @@ function AccessSummary({ secret }: { secret: Secret }) {
   const scope = secret.pushScope ?? (secret.canPush ? "all" : "none");
   const repositories = secret.pushRepositories ?? [];
 
+  const shown = repositories.slice(0, 3);
+  const hidden = repositories.slice(3);
   return (
     <div className="flex max-w-96 flex-wrap items-center gap-1.5">
       <span className="badge">pull</span>
-      <span
-        className={`badge ${scope === "none" ? "opacity-55" : "badge-amber"}`}
-      >
+      <span className={`badge ${scope === "none" ? "" : "badge-accent"}`}>
         {scope === "none"
           ? t("pushNone")
           : scope === "all"
             ? t("pushAll")
             : t("pushSelected")}
       </span>
-      {scope === "selected" && (
-        <span className="text-[11px] text-muted">
-          {repositories.length} {t("repositoryCount")}
-        </span>
-      )}
       {scope === "selected" &&
-        repositories.map((repository) => (
+        shown.map((repository) => (
           <span
             key={repository}
-            className="badge max-w-48 truncate"
+            className="badge max-w-48 truncate font-mono font-medium"
             title={repository}
           >
             {repository}
           </span>
         ))}
+      {hidden.length > 0 && (
+        <span className="badge" title={hidden.join("\n")}>
+          +{hidden.length} {t("moreRepositories")}
+        </span>
+      )}
       {secret.disabled && (
         <span className="badge badge-danger">{t("disabled")}</span>
       )}
@@ -307,33 +311,34 @@ function RevealPanel({
   onDone: () => void;
 }) {
   const { t } = useLang();
+  const registry = useRegistryHost() ?? "<registry-host>";
   const ghaSnippet = [
-    `# repo secrets: REGISTRY_HOST, REGISTRY_USER=${username}, REGISTRY_PASS=<secret below>`,
+    `# repo secrets: REGISTRY_HOST=${registry}, REGISTRY_USER=${username}, REGISTRY_PASS=<secret below>`,
     `- name: docker login`,
     `  run: echo "\${{ secrets.REGISTRY_PASS }}" | \\`,
     `    docker login "\${{ secrets.REGISTRY_HOST }}" -u "\${{ secrets.REGISTRY_USER }}" --password-stdin`,
   ].join("\n");
 
   return (
-    <Modal title={`${t("secretIssued")} // ${username}`} wide>
-      <p className="mb-4 rounded-lg border border-amber/30 bg-amber/5 px-3 py-2 text-xs font-medium text-amber">
+    <Modal title={t("secretIssued")} subtitle={username} wide>
+      <Callout tone="warn" className="mb-4">
         {t("shownOnce")}
-      </p>
+      </Callout>
       <div className="mb-5 flex items-center gap-2">
-        <code className="snippet grow select-all">{plaintext}</code>
+        <code className="snippet min-w-0 grow select-all">{plaintext}</code>
         <CopyButton text={plaintext} />
       </div>
       <Field label={t("dockerLogin")}>
         <div className="flex items-center gap-2">
-          <code className="snippet grow">{`docker login <registry-host> -u ${username} -p '${plaintext}'`}</code>
+          <code className="snippet min-w-0 grow">{`docker login ${registry} -u ${username} -p '${plaintext}'`}</code>
           <CopyButton
-            text={`docker login <registry-host> -u ${username} -p '${plaintext}'`}
+            text={`docker login ${registry} -u ${username} -p '${plaintext}'`}
           />
         </div>
       </Field>
       <Field label={t("githubActions")}>
         <div className="flex items-center gap-2">
-          <code className="snippet grow">{ghaSnippet}</code>
+          <code className="snippet min-w-0 grow">{ghaSnippet}</code>
           <CopyButton text={ghaSnippet} />
         </div>
       </Field>
@@ -417,6 +422,8 @@ function CreateModal({
             onChange={(event) => setUsername(event.target.value.toLowerCase())}
             placeholder="github-action"
             autoFocus
+            autoCapitalize="none"
+            autoComplete="off"
             spellCheck={false}
           />
         </Field>
@@ -507,7 +514,8 @@ function EditAccessModal({
 
   return (
     <Modal
-      title={`${t("editAccessTitle")} // ${secret.username}`}
+      title={t("editAccessTitle")}
+      subtitle={secret.username}
       onClose={onClose}
       wide
     >
@@ -515,7 +523,7 @@ function EditAccessModal({
         <ErrorLine error={error} />
         <div className="mb-4 flex items-center gap-2">
           <span className="badge">pull</span>
-          <span className="text-xs text-faint">{t("accessHint")}</span>
+          <span className="text-xs text-muted">{t("accessHint")}</span>
         </div>
         <PushAccessEditor
           idPrefix={`edit-secret-${secret.id}`}
@@ -562,12 +570,12 @@ function RotateModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Modal title={`${t("rotate")} // ${secret.username}`} onClose={onClose}>
-      <p className="mb-4 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-amber">
+    <Modal title={t("rotate")} subtitle={secret.username} onClose={onClose}>
+      <Callout tone="warn" className="mb-4">
         {t("rotateWarn")}
-      </p>
+      </Callout>
       <ExpiryField value={expiresAt} onChange={setExpiresAt} />
-      <p className="mb-4 text-xs text-faint">{t("rotateExpiryHint")}</p>
+      <p className="-mt-2 mb-4 text-xs leading-relaxed text-muted">{t("rotateExpiryHint")}</p>
       <ErrorLine error={error} />
       <button
         className="btn btn-primary w-full"
@@ -636,20 +644,22 @@ export function Secrets() {
     <div
       className={
         mobile
-          ? "grid grid-cols-2 gap-2 [&>button]:w-full"
-          : "flex flex-wrap justify-end gap-2"
+          ? "grid grid-cols-3 gap-2 [&>button]:w-full"
+          : "inline-flex justify-end gap-1.5"
       }
     >
-      <button className="btn" onClick={() => setEditing(secret)}>
+      <button type="button" className="btn btn-sm" onClick={() => setEditing(secret)}>
         {t("editAccess")}
       </button>
-      <button className="btn" onClick={() => setRotating(secret)}>
+      <button type="button" className="btn btn-sm" onClick={() => setRotating(secret)}>
         {t("rotate")}
       </button>
       <Confirm
-        message={t("sure")}
+        message={t("deleteSecretWarn")}
         action={t("delete")}
+        target={secret.username}
         danger
+        small
         onConfirm={() => remove(secret)}
       />
     </div>
@@ -657,31 +667,40 @@ export function Secrets() {
 
   return (
     <div>
-      <div className="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">
-            {t("secretsTitle")}
-          </h2>
-          <p className="mt-0.5 text-[13px] text-muted">{t("secretsDesc")}</p>
-        </div>
-        <button
-          className="btn btn-primary w-full shrink-0 sm:w-auto"
-          onClick={() => setCreating(true)}
-        >
-          {t("issueSecret")}
-        </button>
-      </div>
+      <PageHeader
+        title={t("secretsTitle")}
+        desc={t("secretsDesc")}
+        actions={
+          <button
+            type="button"
+            className="btn btn-primary w-full sm:w-auto"
+            onClick={() => setCreating(true)}
+          >
+            <Icon name="plus" />
+            {t("issueSecret")}
+          </button>
+        }
+      />
 
       <ErrorLine error={error} />
 
       {secrets === null ? (
         <Loading />
       ) : secrets.length === 0 ? (
-        <EmptyState>{t("secretsEmpty")}</EmptyState>
+        <EmptyState
+          action={
+            <button type="button" className="btn" onClick={() => setCreating(true)}>
+              <Icon name="plus" />
+              {t("issueSecret")}
+            </button>
+          }
+        >
+          {t("secretsEmpty")}
+        </EmptyState>
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
-            <div className="panel min-w-[860px]">
+          <div className="panel hidden md:block">
+            <div className="overflow-x-auto">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -697,15 +716,17 @@ export function Secrets() {
                 <tbody>
                   {secrets.map((secret) => (
                     <tr key={secret.id}>
-                      <td className="text-amber-hi">{secret.username}</td>
+                      <td>
+                        <span className="ident">{secret.username}</span>
+                      </td>
                       <td>
                         <AccessSummary secret={secret} />
                       </td>
-                      <td className="max-w-56 truncate font-sans text-muted">
+                      <td className="max-w-56 truncate text-muted" title={secret.description}>
                         {secret.description || "—"}
                       </td>
                       <td
-                        className="text-muted"
+                        className="cell-nowrap text-muted"
                         title={formatDate(secret.lastUsedAt)}
                       >
                         {formatWhen(secret.lastUsedAt)}
@@ -714,14 +735,12 @@ export function Secrets() {
                         <ExpiryState secret={secret} />
                       </td>
                       <td
-                        className="text-muted"
+                        className="cell-nowrap text-muted"
                         title={formatDate(secret.createdAt)}
                       >
                         {formatWhen(secret.createdAt)}
                       </td>
-                      <td className="whitespace-nowrap text-right">
-                        {actions(secret)}
-                      </td>
+                      <td className="cell-actions">{actions(secret)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -734,19 +753,21 @@ export function Secrets() {
               <article key={secret.id} className="panel p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="truncate font-mono text-sm font-medium text-amber-hi">
+                    <h2 className="ident truncate text-sm">
                       {secret.username}
-                    </h3>
+                    </h2>
                     <p className="mt-1 text-xs text-muted">
                       {secret.description || "—"}
                     </p>
                   </div>
-                  <span
-                    className="shrink-0 text-[11px] text-faint"
-                    title={formatDate(secret.lastUsedAt)}
-                  >
-                    {formatWhen(secret.lastUsedAt)}
-                  </span>
+                  {secret.lastUsedAt && (
+                    <span
+                      className="shrink-0 text-xs text-muted"
+                      title={formatDate(secret.lastUsedAt)}
+                    >
+                      {t("lastUsed")} {formatWhen(secret.lastUsedAt)}
+                    </span>
+                  )}
                 </div>
                 <div className="my-3">
                   <AccessSummary secret={secret} />

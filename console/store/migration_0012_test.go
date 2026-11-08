@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -52,6 +51,19 @@ func TestPostgresGuestRegistrationRemovalMigration(t *testing.T) {
 	testMigrationFrom0011(t, Postgres, dsn, "postgres")
 }
 
+func TestMySQLGuestRegistrationRemovalMigration(t *testing.T) {
+	dsn := freshMySQLURL(t)
+	s, err := Open(context.Background(), MySQL, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRemovalMigrationApplied(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	testMigrationFrom0011(t, MySQL, dsn, "mysql")
+}
+
 func assertRemovalMigrationApplied(t *testing.T, s *Store) {
 	t.Helper()
 	var count int
@@ -74,14 +86,7 @@ func assertRemovalMigrationApplied(t *testing.T, s *Store) {
 func testMigrationFrom0011(t *testing.T, dialect Dialect, dsn, suffix string) {
 	t.Helper()
 	ctx := context.Background()
-	driver := "sqlite"
-	if dialect == Postgres {
-		driver = "pgx"
-	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openRawDB(t, dialect, dsn)
 	username := "legacy-guest-" + suffix + "-" + uuid.NewString()
 	id := uuid.NewString()
 	now := time.Now().UTC()
@@ -92,9 +97,9 @@ func testMigrationFrom0011(t *testing.T, dialect Dialect, dsn, suffix string) {
 	insertUser := `INSERT INTO console_user
 		(id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at)
 		VALUES (?, ?, ?, '', 'guest', 'hash', FALSE, ?, ?, ?)`
-	insertSetting := `INSERT INTO console_setting (key, value, created_at, updated_at)
-		VALUES ('registration_enabled', 'true', ?, ?)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+	insertSetting := `INSERT INTO console_setting ("key", value, created_at, updated_at)
+		VALUES ('registration_enabled', 'true', ?, ?)` +
+		binder.upsert(`"key"`, `value = excluded.value, updated_at = excluded.updated_at`)
 	if _, err := db.ExecContext(ctx, binder.rebind(insertUser), id, username, username+"@example.test", now, now, now); err != nil {
 		t.Fatal(err)
 	}

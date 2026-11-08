@@ -1,7 +1,8 @@
 // Package store provides the persistence layer for the dotgan console and
-// the dotgan auth backend. It speaks PostgreSQL when DOTGAN_DATABASE_URL is
-// set and falls back to a local SQLite file otherwise, so a docker-compose
-// without postgres still works out of the box.
+// the dotgan auth backend. It speaks PostgreSQL or MySQL when
+// DOTGAN_DATABASE_URL is set (a mysql:// URL selects MySQL) and falls back to
+// a local SQLite file otherwise, so a docker-compose without a database
+// server still works out of the box.
 package store
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	// database/sql drivers. modernc.org/sqlite is pure Go: the upstream
 	// Dockerfile builds with CGO_ENABLED=0, so mattn/go-sqlite3 is not an option.
+	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
 )
@@ -26,11 +28,14 @@ type Dialect string
 
 const (
 	Postgres Dialect = "postgres"
+	MySQL    Dialect = "mysql"
 	SQLite   Dialect = "sqlite"
 )
 
 const (
-	// EnvDatabaseURL selects postgres when set (e.g. postgres://user:pw@host/db).
+	// EnvDatabaseURL selects a database server when set: MySQL for a
+	// mysql://user:pw@host:3306/db URL, PostgreSQL for anything else
+	// (e.g. postgres://user:pw@host/db).
 	// The DOTGAN_ prefix is deliberate: REGISTRY_* env vars are consumed by the
 	// distribution configuration parser and would log noisy warnings.
 	EnvDatabaseURL = "DOTGAN_DATABASE_URL"
@@ -58,7 +63,7 @@ var (
 func Default() (*Store, error) {
 	defaultOnce.Do(func() {
 		if url := os.Getenv(EnvDatabaseURL); url != "" {
-			defaultStore, defaultErr = Open(context.Background(), Postgres, url)
+			defaultStore, defaultErr = Open(context.Background(), DialectForURL(url), url)
 			return
 		}
 		path := os.Getenv(EnvSQLitePath)
@@ -70,8 +75,19 @@ func Default() (*Store, error) {
 	return defaultStore, defaultErr
 }
 
+// DialectForURL reports which server dialect a DOTGAN_DATABASE_URL value
+// selects: MySQL for a mysql:// URL, PostgreSQL for anything else, which keeps
+// every value accepted before MySQL support (including libpq keyword DSNs).
+func DialectForURL(databaseURL string) Dialect {
+	scheme, _, ok := strings.Cut(databaseURL, "://")
+	if ok && strings.EqualFold(scheme, "mysql") {
+		return MySQL
+	}
+	return Postgres
+}
+
 // Open opens a store against the given dialect and runs pending migrations.
-// dsn is a connection URL for postgres, or a file path for sqlite.
+// dsn is a connection URL for postgres or mysql, or a file path for sqlite.
 func Open(ctx context.Context, dialect Dialect, dsn string) (*Store, error) {
 	var (
 		db  *sql.DB
@@ -80,6 +96,19 @@ func Open(ctx context.Context, dialect Dialect, dsn string) (*Store, error) {
 	switch dialect {
 	case Postgres:
 		db, err = sql.Open("pgx", dsn)
+	case MySQL:
+		cfg, cfgErr := MySQLConfig(dsn)
+		if cfgErr != nil {
+			return nil, cfgErr
+		}
+		connector, connErr := mysql.NewConnector(cfg)
+		if connErr != nil {
+			return nil, fmt.Errorf("store: open mysql: %w", connErr)
+		}
+		db = sql.OpenDB(connector)
+		// The server drops connections idle past wait_timeout. Recycling them
+		// well before that keeps the pool from handing out dead ones.
+		db.SetConnMaxLifetime(3 * time.Minute)
 	case SQLite:
 		if err := os.MkdirAll(filepath.Dir(dsn), 0o700); err != nil {
 			return nil, fmt.Errorf("store: create sqlite dir: %w", err)
@@ -122,7 +151,8 @@ func (s *Store) Dialect() Dialect { return s.dialect }
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 // rebind converts `?` placeholders to `$N` for postgres. Queries in this
-// package are always written with `?` and sequential arguments.
+// package are always written with `?` and sequential arguments, which MySQL
+// and SQLite take as they are.
 func (s *Store) rebind(query string) string {
 	if s.dialect != Postgres {
 		return query
@@ -154,10 +184,42 @@ func (s *Store) queryRow(ctx context.Context, query string, args ...any) *sql.Ro
 	return s.db.QueryRowContext(ctx, s.rebind(query), args...)
 }
 
-// Timestamps are TIMESTAMP WITH TIME ZONE columns. pgx maps them natively;
-// modernc/sqlite stores whatever string format the driver emits. All values
-// are normalized to UTC before binding so string comparisons in SQLite stay
-// correct, and reads go through timestamp{} which parses both shapes.
+// beginTx starts a transaction, adjusting opts where a dialect would give
+// the requested isolation a different cost.
+func (s *Store) beginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
+	if s.dialect == MySQL && opts != nil && opts.ReadOnly && opts.Isolation == sql.LevelSerializable {
+		// InnoDB's SERIALIZABLE turns every read into a shared lock, which
+		// would make credential lookups on the auth path wait behind writers.
+		// A read-only transaction only needs one consistent snapshot, and
+		// InnoDB's REPEATABLE READ reads from exactly that.
+		opts = &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	}
+	return s.db.BeginTx(ctx, opts)
+}
+
+// upsert completes an `INSERT ... VALUES (...)` so that a row colliding on
+// the conflict columns is updated with set instead. set refers to the
+// incoming row as excluded.<column>, which MySQL reads through a row alias
+// of the same name (MySQL 8.0.19 or later).
+//
+// Two MySQL rules shape what callers may pass. MySQL updates on a collision
+// with any unique key, so conflict must be the table's only one. MySQL also
+// applies the assignments left to right, each seeing the ones before it, so
+// set must assign a column only after every expression that reads its old
+// value.
+func (s *Store) upsert(conflict, set string) string {
+	if s.dialect == MySQL {
+		return ` AS excluded ON DUPLICATE KEY UPDATE ` + set
+	}
+	return ` ON CONFLICT (` + conflict + `) DO UPDATE SET ` + set
+}
+
+// Timestamps are TIMESTAMP WITH TIME ZONE columns (DATETIME(6) on MySQL).
+// pgx maps them natively, and the MySQL session runs in UTC and parses them
+// into time.Time; modernc/sqlite stores whatever string format the driver
+// emits. All values are normalized to UTC before binding so string
+// comparisons in SQLite stay correct, and reads go through timestamp{}
+// which parses both shapes.
 
 func utcNow() time.Time { return time.Now().UTC() }
 
@@ -168,8 +230,9 @@ func nullTime(t *time.Time) sql.NullTime {
 	return sql.NullTime{Time: t.UTC(), Valid: true}
 }
 
-// timestamp scans a TIMESTAMP WITH TIME ZONE column from either driver:
-// pgx yields time.Time, modernc/sqlite yields a formatted string.
+// timestamp scans a TIMESTAMP WITH TIME ZONE column from any driver:
+// pgx and go-sql-driver/mysql yield time.Time, modernc/sqlite yields a
+// formatted string.
 type timestamp struct {
 	t     time.Time
 	valid bool

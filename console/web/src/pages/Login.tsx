@@ -1,8 +1,45 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api, ApiError, type User } from "../api";
 import { LangToggle, useLang } from "../i18n";
 import { ThemeToggle } from "../theme";
 import { ErrorLine, Field } from "../ui";
+
+/** Frame shared by the sign-in and forced password-change screens. */
+export function AuthShell({
+  subtitle,
+  children,
+  footer,
+}: {
+  subtitle: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-dvh items-center justify-center px-4 py-10">
+      <main className="enter w-full max-w-sm">
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="brand-mark brand-mark-lg">
+              <img src="/logo.png" alt="" width={32} height={32} className="h-8 w-8" />
+            </span>
+            <div className="leading-tight">
+              <p className="text-base font-semibold tracking-[-0.01em]" translate="no">
+                Dotgan
+              </p>
+              <p className="text-xs text-muted">{subtitle}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <LangToggle />
+          </div>
+        </div>
+        {children}
+        {footer && <p className="mt-4 text-center text-xs text-muted">{footer}</p>}
+      </main>
+    </div>
+  );
+}
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { t } = useLang();
@@ -13,6 +50,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || !username || !password) return;
     setBusy(true);
     setError(null);
     try {
@@ -26,61 +64,42 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="login-shell flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="relative z-10 w-full max-w-sm">
-        <div className="reveal mb-6 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="brand-mark brand-mark-lg">
-              <img src="/logo.png" alt="" className="h-8 w-8" />
-            </span>
-            <div className="leading-tight">
-              <p className="text-base font-semibold tracking-[-0.01em]">Dotgan</p>
-              <p className="text-xs text-muted">{t("loginSubtitle")}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <ThemeToggle />
-            <LangToggle />
-          </div>
-        </div>
-
-        <form onSubmit={submit} className="panel login-panel reveal p-6" style={{ animationDelay: "80ms" }}>
-          <div className="mb-5 flex items-center justify-between border-b border-line pb-4">
-            <span className="microlabel">CONTROL PLANE ACCESS</span>
-            <span className="status-chip"><span className="led" aria-hidden /> TLS</span>
-          </div>
-          <ErrorLine error={error} />
-          <Field label={t("operatorId")}>
-            <input
-              className="field"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              autoFocus
-              spellCheck={false}
-            />
-          </Field>
-          <Field label={t("passphrase")}>
-            <input
-              className="field"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-            />
-          </Field>
-          <button className="btn btn-primary mt-2 w-full" disabled={busy || !username || !password}>
-            {busy ? t("authenticating") : t("engage")}
-          </button>
-        </form>
-
-        <p
-          className="reveal mt-4 text-center text-xs text-faint"
-          style={{ animationDelay: "160ms" }}
+    <AuthShell subtitle={t("loginSubtitle")} footer={t("loginFooter")}>
+      <form onSubmit={submit} className="panel p-6" noValidate>
+        <h1 className="mb-5 text-[17px] font-semibold text-ink">{t("loginTitle")}</h1>
+        <ErrorLine error={error} />
+        <Field label={t("operatorId")}>
+          <input
+            className="field"
+            name="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoFocus
+            spellCheck={false}
+            required
+          />
+        </Field>
+        <Field label={t("passphrase")}>
+          <input
+            className="field"
+            name="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </Field>
+        <button
+          className="btn btn-primary mt-1 w-full"
+          disabled={busy || !username || !password}
+          aria-busy={busy}
         >
-          {t("loginFooter")}
-        </p>
-      </div>
-    </div>
+          {busy ? t("authenticating") : t("engage")}
+        </button>
+      </form>
+    </AuthShell>
   );
 }

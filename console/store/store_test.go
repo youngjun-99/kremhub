@@ -12,11 +12,17 @@ import (
 	"time"
 )
 
+// testStore opens an empty, migrated store: SQLite by default, or a fresh
+// MySQL database when EnvMySQLAdminURL is set.
 func testStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), SQLite, filepath.Join(t.TempDir(), "console.db"))
+	dialect, dsn := SQLite, filepath.Join(t.TempDir(), "console.db")
+	if os.Getenv(EnvMySQLAdminURL) != "" {
+		dialect, dsn = MySQL, freshMySQLURL(t)
+	}
+	s, err := Open(context.Background(), dialect, dsn)
 	if err != nil {
-		t.Fatalf("open sqlite store: %v", err)
+		t.Fatalf("open %s store: %v", dialect, err)
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
@@ -90,6 +96,18 @@ func TestRecursiveTagGlob(t *testing.T) {
 func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
 	s := testStore(t)
 	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan", "credential_pull_repository", "tag_retention_rule", "registry_manifest_state", "registry_tag_state", "repository_quota", "repository_quota_blob", "repository_quota_reservation"} {
+		if s.Dialect() == MySQL {
+			var notNull int
+			if err := s.queryRow(context.Background(), `SELECT COUNT(*) FROM information_schema.columns
+				WHERE table_schema = DATABASE() AND table_name = ? AND column_name IN ('created_at', 'updated_at')
+				AND is_nullable = 'NO' AND data_type = 'datetime'`, table).Scan(&notNull); err != nil {
+				t.Fatal(err)
+			}
+			if notNull != 2 {
+				t.Fatalf("%s has %d NOT NULL DATETIME timestamps, want 2", table, notNull)
+			}
+			continue
+		}
 		rows, err := s.query(context.Background(), `PRAGMA table_info(`+table+`)`)
 		if err != nil {
 			t.Fatal(err)

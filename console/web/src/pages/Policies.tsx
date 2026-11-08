@@ -9,7 +9,17 @@ import {
   type TagRetentionRule,
 } from "../api";
 import { useLang } from "../i18n";
-import { Confirm, EmptyState, ErrorLine, Field, Loading, Modal } from "../ui";
+import { Icon } from "../icons";
+import {
+  Callout,
+  Confirm,
+  EmptyState,
+  ErrorLine,
+  Field,
+  Loading,
+  Modal,
+  PageHeader,
+} from "../ui";
 
 function RuleModal({
   rule,
@@ -55,6 +65,9 @@ function RuleModal({
             onChange={(e) => setRepositoryGlob(e.target.value)}
             placeholder="production/**"
             autoFocus
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
           />
         </Field>
         <Field label={t("tagGlob")} hint={t("tagGlobHint")}>
@@ -63,6 +76,9 @@ function RuleModal({
             value={tagGlob}
             onChange={(e) => setTagGlob(e.target.value)}
             placeholder="v[0-9]*"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
           />
         </Field>
         <button
@@ -135,6 +151,9 @@ function RetentionRuleModal({
             onChange={(e) => setRepository(e.target.value)}
             placeholder="production/service"
             autoFocus
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
           />
         </Field>
         <Field label={t("retentionKeepCount")} hint={t("retentionKeepCountHint")}>
@@ -165,7 +184,11 @@ function RetentionRuleModal({
             onChange={(e) => setUntaggedDays(e.target.value)}
           />
         </Field>
-        {rule && <p className="mb-3 text-xs text-amber">{t("retentionEditDisables")}</p>}
+        {rule && (
+          <Callout tone="warn" className="mb-4">
+            {t("retentionEditDisables")}
+          </Callout>
+        )}
         <button
           className="btn btn-primary w-full"
           disabled={
@@ -257,19 +280,22 @@ function RetentionPolicies() {
   };
 
   return (
-    <section className="mt-10 border-t border-line pt-8">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">{t("retentionTitle")}</h2>
-          <p className="mt-0.5 text-[13px] text-muted">{t("retentionDesc")}</p>
+    <section className="mt-10 border-t border-line pt-8" aria-labelledby="retention-title">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2 id="retention-title" className="section-title">
+            {t("retentionTitle")}
+          </h2>
+          <p className="page-desc max-w-[72ch]">{t("retentionDesc")}</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setEditing("new")}>
+        <button type="button" className="btn shrink-0" onClick={() => setEditing("new")}>
+          <Icon name="plus" />
           {t("addRetentionRule")}
         </button>
       </div>
-      <div className="mb-5 rounded-xl border border-amber/25 bg-amber/5 p-4 text-[13px] leading-relaxed text-muted">
+      <Callout tone="info" className="mb-5">
         {t("retentionSafety")}
-      </div>
+      </Callout>
       <ErrorLine error={error} />
       {rules === null ? (
         <Loading />
@@ -284,25 +310,39 @@ function RetentionPolicies() {
                 <th>{t("retentionKeepCount")}</th>
                 <th>{t("retentionPreserveRegex")}</th>
                 <th>{t("retentionUntaggedDays")}</th>
-                <th>{t("active")}</th>
+                <th>{t("status")}</th>
                 <th className="text-right">{t("ops")}</th>
               </tr>
             </thead>
             <tbody>
               {rules.map((rule) => (
                 <tr key={rule.id}>
-                  <td><code>{rule.repository}</code></td>
-                  <td>{rule.keepCount || "—"}</td>
-                  <td><code>{rule.preserveRegex || "—"}</code></td>
-                  <td>{rule.untaggedDays || "—"}</td>
-                  <td><span className="badge">{rule.enabled ? t("active") : t("disabled")}</span></td>
                   <td>
-                    <div className="flex justify-end gap-2">
-                      <button className="btn" disabled={busy === rule.id} onClick={() => dryRun(rule)}>
+                    <span className="ident">{rule.repository}</span>
+                  </td>
+                  <td className="tabular">{rule.keepCount || "—"}</td>
+                  <td>
+                    <code className="font-mono text-[12.5px]">{rule.preserveRegex || "—"}</code>
+                  </td>
+                  <td className="tabular">{rule.untaggedDays || "—"}</td>
+                  <td>
+                    <span className={`badge ${rule.enabled ? "badge-ok" : ""}`}>
+                      {rule.enabled ? t("active") : t("disabled")}
+                    </span>
+                  </td>
+                  <td className="cell-actions">
+                    <div className="inline-flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy === rule.id}
+                        onClick={() => dryRun(rule)}
+                      >
                         {t("retentionPreview")}
                       </button>
                       <button
-                        className="btn"
+                        type="button"
+                        className="btn btn-sm"
                         disabled={busy === rule.id || (!rule.previewedAt && !rule.enabled)}
                         onClick={() => updateEnabled(rule, !rule.enabled)}
                       >
@@ -314,15 +354,19 @@ function RetentionPolicies() {
                           message={t("retentionRunWarn")}
                           target={rule.repository}
                           danger
+                          small
                           onConfirm={() => run(rule)}
                         />
                       )}
-                      <button className="btn" onClick={() => setEditing(rule)}>{t("edit")}</button>
+                      <button type="button" className="btn btn-sm" onClick={() => setEditing(rule)}>
+                        {t("edit")}
+                      </button>
                       <Confirm
                         action={t("delete")}
                         message={t("deleteRuleWarn")}
                         target={rule.repository}
                         danger
+                        small
                         onConfirm={() => remove(rule)}
                       />
                     </div>
@@ -334,23 +378,31 @@ function RetentionPolicies() {
         </div>
       )}
       {preview && (
-        <div className="panel mt-5 p-4">
-          <h3 className="font-semibold text-ink">
-            {preview.dryRun ? t("retentionPreviewResult") : t("retentionRunResult")}
-          </h3>
-          <p className="mt-1 text-sm text-muted">
-            {preview.decisions.filter((decision) => !decision.protected).length} {t("retentionCandidates")}
-          </p>
-          <div className="mt-3 max-h-72 overflow-auto">
+        <div className="panel mt-5" role="status">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
+            <h3 className="section-title">
+              {preview.dryRun ? t("retentionPreviewResult") : t("retentionRunResult")}
+            </h3>
+            <p className="text-[13px] text-muted">
+              {t("retentionCandidates")}{" "}
+              <strong className="tabular text-ink">
+                {preview.decisions.filter((decision) => !decision.protected).length}
+              </strong>
+            </p>
+          </div>
+          <ul className="max-h-72 overflow-auto">
             {preview.decisions.map((decision, index) => (
-              <div key={`${decision.action}-${decision.tag ?? decision.digest}-${index}`} className="border-t border-line py-2 text-xs">
-                <code>{decision.tag ?? decision.digest}</code>{" "}
-                <span className={decision.protected ? "text-ok" : "text-danger"}>
+              <li
+                key={`${decision.action}-${decision.tag ?? decision.digest}-${index}`}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-4 py-2 text-xs last:border-b-0"
+              >
+                <span className={`badge ${decision.protected ? "badge-ok" : "badge-danger"}`}>
                   {decision.protected ? decision.protectionReason : decision.reason}
                 </span>
-              </div>
+                <code className="ident min-w-0 truncate">{decision.tag ?? decision.digest}</code>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
       {editing && (
@@ -393,22 +445,20 @@ export function Policies({ role }: { role: Role }) {
 
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">
-            {t("policiesTitle")}
-          </h2>
-          <p className="mt-0.5 text-[13px] text-muted">{t("policiesDesc")}</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setEditing("new")}>
-          {t("addRule")}
-        </button>
-      </div>
-      <div className="mb-5 rounded-xl border border-amber/25 bg-amber/5 p-4 text-[13px] leading-relaxed text-muted">
-        <strong className="text-ink">{t("globSemanticsTitle")}</strong>{" "}
-        {t("globSemantics")}
-        <p className="mt-1 text-danger">{t("immutabilityProtection")}</p>
-      </div>
+      <PageHeader
+        title={t("policiesTitle")}
+        desc={t("policiesDesc")}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+            <Icon name="plus" />
+            {t("addRule")}
+          </button>
+        }
+      />
+      <Callout tone="info" title={t("globSemanticsTitle")} className="mb-5">
+        <p>{t("globSemantics")}</p>
+        <p className="mt-1.5 font-semibold">{t("immutabilityProtection")}</p>
+      </Callout>
       <ErrorLine error={error} />
       {rules === null ? (
         <Loading />
@@ -429,22 +479,23 @@ export function Policies({ role }: { role: Role }) {
               {rules.map((rule) => (
                 <tr key={rule.id}>
                   <td>
-                    <code className="text-amber-hi">{rule.repositoryGlob}</code>
+                    <code className="ident">{rule.repositoryGlob}</code>
                   </td>
                   <td>
-                    <code>{rule.tagGlob}</code>
+                    <code className="ident">{rule.tagGlob}</code>
                   </td>
-                  <td className="text-muted">{formatWhen(rule.updatedAt)}</td>
-                  <td>
-                    <div className="flex justify-end gap-2">
-                      <button className="btn" onClick={() => setEditing(rule)}>
+                  <td className="cell-nowrap text-muted">{formatWhen(rule.updatedAt)}</td>
+                  <td className="cell-actions">
+                    <div className="inline-flex justify-end gap-1.5">
+                      <button type="button" className="btn btn-sm" onClick={() => setEditing(rule)}>
                         {t("edit")}
                       </button>
                       <Confirm
                         action={t("delete")}
                         message={t("deleteRuleWarn")}
-                        target={`${rule.repositoryGlob} : ${rule.tagGlob}`}
+                        target={`${rule.repositoryGlob}:${rule.tagGlob}`}
                         danger
+                        small
                         onConfirm={() => remove(rule)}
                       />
                     </div>

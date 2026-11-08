@@ -11,7 +11,8 @@ import {
   type StorageUsage,
 } from "../api";
 import { useLang } from "../i18n";
-import { Confirm, ErrorLine, Field, Loading, Modal, Toggle } from "../ui";
+import { Icon } from "../icons";
+import { Callout, Confirm, ErrorLine, Field, Loading, Modal, Toggle } from "../ui";
 
 const GC_CONFIRM = "DELETE_UNREFERENCED_BLOBS";
 
@@ -45,11 +46,11 @@ function QuotaPanel() {
     parsedMiB > 0;
   return (
     <section>
-      <h3 className="mb-1 text-base font-semibold">{t("repositoryQuotas")}</h3>
-      <p className="mb-3 text-xs text-faint">{t("repositoryQuotasHint")}</p>
+      <h2 className="section-title">{t("repositoryQuotas")}</h2>
+      <p className="page-desc mb-3 max-w-[72ch]">{t("repositoryQuotasHint")}</p>
       <ErrorLine error={error} />
       <form
-        className="panel mb-3 grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+        className="panel mb-3 grid gap-x-3 p-4 pb-0 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-start"
         onSubmit={async (event) => {
           event.preventDefault();
           if (!valid) return;
@@ -75,19 +76,23 @@ function QuotaPanel() {
             value={repository}
             onChange={(event) => setRepository(event.target.value)}
             placeholder="org/team/image"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
           />
         </Field>
         <Field label={t("quotaLimitMiB")}>
           <input
             className="field"
             type="number"
+            inputMode="numeric"
             min="1"
             step="1"
             value={limitMiB}
             onChange={(event) => setLimitMiB(event.target.value)}
           />
         </Field>
-        <button className="btn btn-primary mb-4" disabled={busy || !valid}>
+        <button className="btn btn-primary mb-4 sm:mt-[25px]" disabled={busy || !valid}>
           {busy ? t("saving") : t("setQuota")}
         </button>
       </form>
@@ -102,7 +107,7 @@ function QuotaPanel() {
                 <th>{t("quotaUsage")}</th>
                 <th>{t("quotaLimit")}</th>
                 <th>{t("quotaAvailable")}</th>
-                <th>{t("ops")}</th>
+                <th className="text-right">{t("ops")}</th>
               </tr>
             </thead>
             <tbody>
@@ -110,18 +115,21 @@ function QuotaPanel() {
                 const current = quota.usedBytes + quota.reservedBytes;
                 return (
                   <tr key={quota.repository}>
-                    <td className="text-amber-hi">{quota.repository}</td>
-                    <td>{formatBytes(current)}</td>
-                    <td>{formatBytes(quota.limitBytes)}</td>
                     <td>
+                      <span className="ident">{quota.repository}</span>
+                    </td>
+                    <td className="cell-nowrap">{formatBytes(current)}</td>
+                    <td className="cell-nowrap">{formatBytes(quota.limitBytes)}</td>
+                    <td className="cell-nowrap">
                       {formatBytes(Math.max(0, quota.limitBytes - current))}
                     </td>
-                    <td>
+                    <td className="cell-actions">
                       <Confirm
                         action={t("removeQuota")}
                         message={t("removeQuotaWarn")}
                         target={quota.repository}
                         danger
+                        small
                         onConfirm={async () => {
                           await api.deleteRepositoryQuota(quota.repository);
                           await load();
@@ -133,7 +141,7 @@ function QuotaPanel() {
               })}
               {quotas.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="text-center text-muted">
+                  <td colSpan={5} className="py-8 text-center text-muted">
                     {t("noRepositoryQuotas")}
                   </td>
                 </tr>
@@ -159,9 +167,9 @@ function DestructiveGC({
   const [error, setError] = useState<string | null>(null);
   return (
     <Modal title={t("destructiveGc")} onClose={onClose}>
-      <p className="mb-3 rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs leading-relaxed text-danger">
+      <Callout tone="danger" className="mb-4">
         {t("destructiveGcWarn")}
-      </p>
+      </Callout>
       <Field label={t("typeToConfirm")} hint={GC_CONFIRM}>
         <input
           className="field font-mono"
@@ -214,9 +222,10 @@ function UsagePanel() {
   }, [load]);
   return (
     <section>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-base font-semibold">{t("storageUsage")}</h3>
-        <button className="btn" onClick={load}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="section-title">{t("storageUsage")}</h2>
+        <button type="button" className="btn btn-sm" onClick={load}>
+          <Icon name="refresh" />
           {t("refresh")}
         </button>
       </div>
@@ -228,19 +237,19 @@ function UsagePanel() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="panel p-5">
               <p className="microlabel">{t("physicalStored")}</p>
-              <p className="mt-2 font-mono text-2xl font-medium">
+              <p className="tabular mt-1.5 text-2xl font-semibold tracking-[-0.01em]">
                 {formatBytes(usage.physicalStoredBytes)}
               </p>
-              <p className="mt-2 text-xs text-faint">
+              <p className="mt-2 text-xs text-muted">
                 {t("physicalStoredHint")}
               </p>
             </div>
             <div className="panel p-5">
               <p className="microlabel">{t("logicalReferenced")}</p>
-              <p className="mt-2 font-mono text-2xl font-medium">
+              <p className="tabular mt-1.5 text-2xl font-semibold tracking-[-0.01em]">
                 {formatBytes(usage.logicalReferencedBytes)}
               </p>
-              <p className="mt-2 text-xs text-faint">
+              <p className="mt-2 text-xs text-muted">
                 {t("logicalReferencedHint")}
               </p>
             </div>
@@ -258,13 +267,15 @@ function UsagePanel() {
                   .sort(([a], [b]) => a.localeCompare(b))
                   .map(([repo, bytes]) => (
                     <tr key={repo}>
-                      <td className="text-amber-hi">{repo}</td>
-                      <td>{formatBytes(bytes)}</td>
+                      <td>
+                        <span className="ident">{repo}</span>
+                      </td>
+                      <td className="cell-nowrap">{formatBytes(bytes)}</td>
                     </tr>
                   ))}
                 {Object.keys(usage.repositoryLogicalBytes).length === 0 && (
                   <tr>
-                    <td colSpan={2} className="text-center text-muted">
+                    <td colSpan={2} className="py-8 text-center text-muted">
                       {t("noUsage")}
                     </td>
                   </tr>
@@ -272,7 +283,7 @@ function UsagePanel() {
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-faint">
+          <p className="mt-2 text-xs leading-relaxed text-muted">
             {t("usageDedupNote")}
           </p>
         </>
@@ -300,6 +311,9 @@ function Schedule({
   const destructive = enabled && !dryRun;
   const validInterval = Number(interval) >= 15 && Number(interval) <= 525600;
   return (
+    <section>
+    <h2 className="section-title">{t("gcSchedule")}</h2>
+    <p className="page-desc mb-3">{t("gcScheduleHint")}</p>
     <form
       className="panel p-5"
       onSubmit={async (e) => {
@@ -323,33 +337,46 @@ function Schedule({
         }
       }}
     >
-      <h3 className="mb-1 text-base font-semibold">{t("gcSchedule")}</h3>
-      <p className="mb-4 text-xs text-faint">{t("gcScheduleHint")}</p>
       <ErrorLine error={error} />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Toggle
-          checked={enabled}
-          onChange={setEnabled}
-          labelOn={t("enabled")}
-          labelOff={t("disabled")}
-        />
-        <Toggle
-          checked={dryRun}
-          onChange={(v) => {
-            setDryRun(v);
-            setConfirmation("");
-          }}
-          labelOn={t("dryRun")}
-          labelOff={t("destructive")}
-        />
+      <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-3">
+        <Toggle checked={enabled} onChange={setEnabled} label={t("gcScheduleEnabled")} />
+        <span className="flex items-center gap-2.5">
+          <span className="microlabel" id="gc-mode-label">
+            {t("mode")}
+          </span>
+          <span className="segmented" role="group" aria-labelledby="gc-mode-label">
+            <button
+              type="button"
+              aria-pressed={dryRun}
+              onClick={() => {
+                setDryRun(true);
+                setConfirmation("");
+              }}
+            >
+              {t("dryRun")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!dryRun}
+              className="aria-pressed:text-danger!"
+              onClick={() => {
+                setDryRun(false);
+                setConfirmation("");
+              }}
+            >
+              {t("destructive")}
+            </button>
+          </span>
+        </span>
       </div>
       <Field
         label={t("intervalMinutes")}
-        hint={`15–525600 · ${t("uploadSafetyWindow")}: ${settings.uploadSafetyWindowMinutes} min`}
+        hint={`15–525600. ${t("uploadSafetyWindow")}: ${settings.uploadSafetyWindowMinutes} min`}
       >
         <input
-          className="field"
+          className="field max-w-40"
           type="number"
+          inputMode="numeric"
           min={15}
           max={525600}
           value={interval}
@@ -357,12 +384,10 @@ function Schedule({
         />
       </Field>
       {destructive && (
-        <div className="mb-4 rounded-lg border border-danger/30 bg-danger/5 p-3">
-          <p className="mb-2 text-xs text-danger">
-            {t("destructiveScheduleWarn")}
-          </p>
+        <div className="callout callout-danger mb-4">
+          <p className="mb-3">{t("destructiveScheduleWarn")}</p>
           <label className="microlabel" htmlFor="gc-schedule-confirm">
-            {t("typeToConfirm")}: <code>{GC_CONFIRM}</code>
+            {t("typeToConfirm")}: <code className="ident">{GC_CONFIRM}</code>
           </label>
           <input
             id="gc-schedule-confirm"
@@ -370,6 +395,8 @@ function Schedule({
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
             autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
           />
         </div>
       )}
@@ -382,6 +409,7 @@ function Schedule({
         {busy ? t("saving") : t("save")}
       </button>
     </form>
+    </section>
   );
 }
 
@@ -417,9 +445,10 @@ function RunHistory({ refreshKey }: { refreshKey: number }) {
   }, [load, refreshKey]);
   return (
     <section>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-base font-semibold">{t("gcHistory")}</h3>
-        <button className="btn" onClick={() => load()}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="section-title">{t("gcHistory")}</h2>
+        <button type="button" className="btn btn-sm" onClick={() => load()}>
+          <Icon name="refresh" />
           {t("refresh")}
         </button>
       </div>
@@ -440,21 +469,24 @@ function RunHistory({ refreshKey }: { refreshKey: number }) {
               <tr key={run.id}>
                 <td>
                   <span
-                    className={`badge ${run.status === "succeeded" ? "badge-ok" : run.status === "failed" || run.status === "rejected" ? "badge-danger" : "badge-amber"}`}
+                    className={`badge ${run.status === "succeeded" ? "badge-ok" : run.status === "failed" || run.status === "rejected" ? "badge-danger" : "badge-accent"}`}
                   >
                     {statusLabels[run.status] ?? run.status}
                   </span>
                 </td>
                 <td>{run.dryRun ? t("dryRun") : t("destructive")}</td>
-                <td title={formatDate(run.startedAt)}>
+                <td className="cell-nowrap text-muted" title={formatDate(run.startedAt)}>
                   {formatWhen(run.startedAt ?? run.createdAt)}
                 </td>
-                <td title={formatDate(run.finishedAt)}>
+                <td className="cell-nowrap text-muted" title={formatDate(run.finishedAt)}>
                   {formatWhen(run.finishedAt)}
                 </td>
                 <td className="max-w-sm">
                   <button
-                    className="text-left text-amber-hi underline-offset-2 hover:underline"
+                    type="button"
+                    disabled={!run.details}
+                    aria-expanded={run.details ? expanded === run.id : undefined}
+                    className="text-left font-medium text-accent underline-offset-2 hover:underline disabled:cursor-default disabled:text-muted disabled:no-underline"
                     onClick={() =>
                       setExpanded(expanded === run.id ? null : run.id)
                     }
@@ -466,16 +498,14 @@ function RunHistory({ refreshKey }: { refreshKey: number }) {
                       : "—"}
                   </button>
                   {expanded === run.id && (
-                    <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-raised p-3 text-xs">
-                      {run.details}
-                    </pre>
+                    <pre className="block mt-2 max-h-64 whitespace-pre-wrap">{run.details}</pre>
                   )}
                 </td>
               </tr>
             ))}
             {!loading && runs.length === 0 && (
               <tr>
-                <td colSpan={5} className="text-center text-muted">
+                <td colSpan={5} className="py-8 text-center text-muted">
                   {t("noGcRuns")}
                 </td>
               </tr>
@@ -485,7 +515,7 @@ function RunHistory({ refreshKey }: { refreshKey: number }) {
       </div>
       {loading && <Loading />}
       {cursor && !loading && (
-        <button className="btn mt-3" onClick={() => load(cursor, true)}>
+        <button type="button" className="btn mt-3" onClick={() => load(cursor, true)}>
           {t("loadMore")}
         </button>
       )}
@@ -512,11 +542,12 @@ export function StorageOperations() {
       <QuotaPanel />
       <UsagePanel />
       <section>
-        <h3 className="mb-1 text-base font-semibold">{t("runGc")}</h3>
-        <p className="mb-3 text-xs text-faint">{t("runGcHint")}</p>
+        <h2 className="section-title">{t("runGc")}</h2>
+        <p className="page-desc mb-3 max-w-[72ch]">{t("runGcHint")}</p>
         <ErrorLine error={error} />
-        <div className="flex flex-wrap gap-2">
+        <div className="panel flex flex-wrap gap-2 p-4">
           <button
+            type="button"
             className="btn"
             disabled={starting}
             onClick={async () => {
@@ -535,6 +566,7 @@ export function StorageOperations() {
             {starting ? t("starting") : t("runDryGc")}
           </button>
           <button
+            type="button"
             className="btn btn-danger"
             onClick={() => setConfirming(true)}
           >

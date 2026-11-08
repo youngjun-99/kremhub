@@ -139,3 +139,34 @@ func TestPostgresRepositoryQuotaSerializesConcurrentCommits(t *testing.T) {
 		t.Fatalf("concurrent quota=%+v,%v", quota, err)
 	}
 }
+
+// TestFinalizeQuotaReservationForBlobAlreadyCounted covers the insert that
+// skips a blob the repository gained after its reservation was taken (ON
+// CONFLICT DO NOTHING, or INSERT IGNORE on MySQL). The blob must be counted
+// once and the reservation released.
+func TestFinalizeQuotaReservationForBlobAlreadyCounted(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	if err := s.SetRepositoryQuota(ctx, "org/app", 1000, map[string]int64{"sha256:base": 100}); err != nil {
+		t.Fatal(err)
+	}
+	reservation, err := s.ReserveQuotaBlob(ctx, "org/app", "sha256:layer", "upload-1", 40)
+	if err != nil || reservation == nil {
+		t.Fatalf("reserve=%v,%v", reservation, err)
+	}
+	now := time.Now().UTC()
+	if _, err := s.exec(ctx, `INSERT INTO repository_quota_blob (repository, digest, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		"org/app", "sha256:layer", 40, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.exec(ctx, `UPDATE repository_quota SET used_bytes = used_bytes + 40 WHERE repository = ?`, "org/app"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinalizeQuotaReservation(ctx, reservation); err != nil {
+		t.Fatal(err)
+	}
+	quota, err := s.GetRepositoryQuota(ctx, "org/app")
+	if err != nil || quota.UsedBytes != 140 || quota.ReservedBytes != 0 {
+		t.Fatalf("quota=%+v,%v want used 140, reserved 0", quota, err)
+	}
+}

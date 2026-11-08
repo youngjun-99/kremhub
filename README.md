@@ -21,7 +21,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v dotgan:/var/lib/registry nyj5979/dotg
   server-generated (32 random bytes, base64url), **shown exactly once**, stored only as bcrypt
 - Console login accounts (operators) are fully separate from registry secrets — operator
   passwords are chosen by you, not generated
-- **PostgreSQL** when `DOTGAN_DATABASE_URL` is set, automatic **SQLite** fallback otherwise
+- **PostgreSQL** or **MySQL 8** when `DOTGAN_DATABASE_URL` is set, automatic **SQLite** fallback otherwise
 - Sessions the nginx-proxy-guard way — a JWT carrying only a session id plus a revocable DB
   session row; no HA, so an in-process cache replaces Valkey
 - htpasswd auth is **removed** — leftover htpasswd config fails startup with a migration hint
@@ -52,7 +52,7 @@ keep 5001 on your internal network (or behind your reverse proxy's auth).
 sequenceDiagram
     participant GH as GitHub Actions
     participant R as Dotgan (:5000 registry, :5001 console)
-    participant DB as postgres | sqlite
+    participant DB as postgres | mysql | sqlite
     participant OP as operator browser
 
     OP->>R: POST /api/auth/login (operator id/pw)
@@ -124,6 +124,32 @@ The console database defaults to SQLite inside the volume. To use PostgreSQL,
 set `DOTGAN_DATABASE_URL` — see [docker-compose.yml](docker-compose.yml) in this
 repo for a full example.
 
+### MySQL
+
+A `mysql://` URL runs the console on MySQL 8.0.19 or later (tested on 8.4 LTS
+and 9.7). [docker-compose.mysql.yml](docker-compose.mysql.yml) is a complete
+setup with `mysql:8.4`:
+
+```bash
+ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml up --build -d
+```
+
+```
+DOTGAN_DATABASE_URL=mysql://dotgan:secret@db.internal:3306/dotgan?tls=true
+```
+
+- The query string takes [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql#parameters)
+  options (`tls`, `timeout`, ...) and session variables. Dotgan always sets
+  `parseTime`, `loc=UTC`, `time_zone`, `sql_mode` (strict, `ANSI_QUOTES`) and
+  `clientFoundRows` itself.
+- Tables are created on first start, in `utf8mb4_0900_bin` so tags and names
+  compare case-sensitively as on PostgreSQL. The user needs `CREATE`, `ALTER`,
+  `INDEX`, `REFERENCES`, `DROP` (backup restore) and the usual data privileges.
+- Give Dotgan a database of its own: `dotgan-backup` dumps every table in it,
+  and refuses views, triggers or routines.
+- The engine is chosen when you install. Moving an existing install between
+  SQLite, PostgreSQL and MySQL is not supported.
+
 ### Local development
 
 ```bash
@@ -142,12 +168,13 @@ For UI work run `cd console/web && npm run dev` — vite proxies `/api` to `:500
 
 | Variable | Description | Default |
 |---|---|---|
-| `DOTGAN_DATABASE_URL` | postgres URL; postgres is used when set | (unset → sqlite) |
+| `DOTGAN_DATABASE_URL` | database server URL: `mysql://…` selects MySQL, anything else PostgreSQL | (unset → sqlite) |
 | `DOTGAN_SQLITE_PATH` | sqlite fallback path | `/var/lib/registry/console.db` |
 | `DOTGAN_ADMIN_USER` | initial console admin id (first boot only) | `admin` |
 | `DOTGAN_ADMIN_PASSWORD` | initial admin password. If unset, the account starts as `admin/admin` and the console **forces a password change on first login** | `admin` |
 | `DOTGAN_JWT_SECRET` | console session JWT signing key | (generated, kept in DB) |
 | `DOTGAN_CONSOLE_ADDR` | console listen address | `:5001` |
+| `DOTGAN_REGISTRY_HOST` | registry address the console shows in `docker login`/`pull` snippets and copied image references; set it when clients reach the registry through another host or port (reverse proxy) | the console's hostname + the registry listen port |
 | `DOTGAN_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
 | `DOTGAN_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
 | `DOTGAN_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
@@ -221,7 +248,7 @@ go test ./console/... ./registry/auth/dotgan/
 console/
 ├── mount.go              # registry.RegisterHandler — routes /api, /healthz, UI
 ├── bootstrap.go          # first-boot admin creation
-├── store/                # postgres | sqlite (modernc, CGO-free) + embedded migrations
+├── store/                # postgres | mysql | sqlite (modernc, CGO-free) + embedded migrations
 ├── session/              # JWT + console_session + in-process cache
 ├── api/                  # secrets / users / sessions / repositories handlers
 └── web/                  # React 19 + TS + Vite + Tailwind, go:embed all:dist, EN/KO
@@ -239,7 +266,14 @@ go test ./console/... ./registry/auth/dotgan/
 - auth: `none`/`all`/exact selected-repository push decisions, disabled accounts,
   cache invalidation, cross-repository mounts, system credential
 - store: sqlite migrations/CRUD/session lifecycle (postgres is covered by the same portable
-  SQL plus a rebind test)
+  SQL plus a rebind test). With `DOTGAN_TEST_MYSQL_ADMIN_URL` set, the whole store suite
+  and the backup round trip run against fresh MySQL databases on that server:
+
+  ```bash
+  docker run -d --name dotgan-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
+  DOTGAN_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
+    go test ./console/store/ ./cmd/dotgan-backup/
+  ```
 - session: expiry, revocation, other-session invalidation on password change, JWT secret
   persistence across restarts
 
@@ -264,7 +298,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v dotgan:/var/lib/registry nyj5979/dotg
 
 - `docker login` 계정(secret)을 콘솔 UI에서 발급/폐기 — 비밀번호는 서버가 생성(base64url 32바이트), **생성 시 1회만 노출**, DB에는 bcrypt 해시만 저장
 - 콘솔 로그인 계정(operator)은 registry secret과 **완전 분리** — 비밀번호는 직접 지정
-- DB는 **postgres** (`DOTGAN_DATABASE_URL`), 없으면 **sqlite** 자동 폴백
+- DB는 **postgres** 또는 **MySQL 8** (`DOTGAN_DATABASE_URL`), 없으면 **sqlite** 자동 폴백
 - 로그인 유지는 nginx-proxy-guard 방식 — JWT + 폐기 가능한 DB 세션 레코드, HA가 없으므로 Valkey 대신 인프로세스 캐시
 - htpasswd 인증은 **제거(deprecated)** — 설정에 남아 있으면 마이그레이션 안내와 함께 기동 실패
 - 경로형 이름(`alpha/app`, `live/app`)으로 빌드를 폴더링 — 콘솔이 첫 경로 세그먼트로 저장소를 그룹핑
@@ -291,7 +325,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v dotgan:/var/lib/registry nyj5979/dotg
 sequenceDiagram
     participant GH as GitHub Actions
     participant R as Dotgan (:5000 registry, :5001 console)
-    participant DB as postgres | sqlite
+    participant DB as postgres | mysql | sqlite
     participant OP as 운영자 브라우저
 
     OP->>R: POST /api/auth/login (operator id/pw)
@@ -361,6 +395,30 @@ open http://localhost:5001        # 콘솔 (registry API: :5000)
 콘솔 DB는 기본적으로 볼륨 안 SQLite. postgres를 쓰려면 `DOTGAN_DATABASE_URL`을
 설정한다 — 전체 예시는 이 레포의 [docker-compose.yml](docker-compose.yml) 참고.
 
+### MySQL
+
+`mysql://` URL을 주면 콘솔이 MySQL 8.0.19 이상에서 동작한다 (8.4 LTS, 9.7에서 테스트).
+[docker-compose.mysql.yml](docker-compose.mysql.yml)이 `mysql:8.4`까지 포함한 전체 구성이다:
+
+```bash
+ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml up --build -d
+```
+
+```
+DOTGAN_DATABASE_URL=mysql://dotgan:secret@db.internal:3306/dotgan?tls=true
+```
+
+- 쿼리스트링에는 [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql#parameters)
+  옵션(`tls`, `timeout` 등)과 세션 변수를 넣을 수 있다. `parseTime`, `loc=UTC`,
+  `time_zone`, `sql_mode`(strict, `ANSI_QUOTES`), `clientFoundRows`는 dotgan이 항상 직접 설정한다.
+- 테이블은 첫 기동 때 `utf8mb4_0900_bin`으로 만들어진다. 태그·이름 비교가 postgres처럼
+  대소문자를 구분한다. 계정에는 `CREATE`, `ALTER`, `INDEX`, `REFERENCES`, `DROP`(백업 복원)과
+  일반 데이터 권한이 필요하다.
+- dotgan 전용 database를 쓴다: `dotgan-backup`은 그 안의 모든 테이블을 덤프하고,
+  view·trigger·routine이 있으면 거부한다.
+- DB 엔진은 설치할 때 정한다. 운영 중인 설치를 SQLite·PostgreSQL·MySQL 사이에서 옮기는 것은
+  지원하지 않는다.
+
 ### 로컬 개발
 
 ```bash
@@ -379,12 +437,13 @@ UI 개발은 `cd console/web && npm run dev` — vite가 `/api`는 `:5001`로, `
 
 | 변수 | 설명 | 기본값 |
 |---|---|---|
-| `DOTGAN_DATABASE_URL` | postgres 접속 URL. 설정 시 postgres 사용 | (없음 → sqlite) |
+| `DOTGAN_DATABASE_URL` | DB 서버 접속 URL. `mysql://…`이면 MySQL, 그 외는 postgres | (없음 → sqlite) |
 | `DOTGAN_SQLITE_PATH` | sqlite 폴백 파일 경로 | `/var/lib/registry/console.db` |
 | `DOTGAN_ADMIN_USER` | 최초 기동 시 생성할 콘솔 관리자 id | `admin` |
 | `DOTGAN_ADMIN_PASSWORD` | 초기 관리자 비밀번호. 미설정 시 `admin/admin`으로 시작하고 **첫 로그인 때 비밀번호 변경을 강제** | `admin` |
 | `DOTGAN_JWT_SECRET` | 콘솔 세션 JWT 서명키 | (생성 후 DB 보관) |
 | `DOTGAN_CONSOLE_ADDR` | 콘솔 리슨 주소 | `:5001` |
+| `DOTGAN_REGISTRY_HOST` | 콘솔의 `docker login`/`pull` 예시와 복사되는 이미지 주소에 쓰는 레지스트리 주소. 리버스 프록시처럼 클라이언트가 다른 호스트·포트로 접속할 때 지정 | 콘솔 호스트명 + 레지스트리 리슨 포트 |
 
 `REGISTRY_*` 접두사는 upstream 설정 파서가 소비하므로 콘솔 변수는 `DOTGAN_*`를 쓴다.
 
@@ -453,7 +512,7 @@ go test ./console/... ./registry/auth/dotgan/
 console/
 ├── mount.go              # registry.RegisterHandler — /api, /healthz, UI 라우팅
 ├── bootstrap.go          # 최초 기동 시 관리자 생성
-├── store/                # postgres | sqlite (modernc, CGO-free) + embed 마이그레이션
+├── store/                # postgres | mysql | sqlite (modernc, CGO-free) + embed 마이그레이션
 ├── session/              # JWT + console_session + 인프로세스 캐시
 ├── api/                  # secrets / users / sessions / repositories 핸들러
 └── web/                  # React 19 + TS + Vite + Tailwind, go:embed all:dist
@@ -470,7 +529,15 @@ go test ./console/... ./registry/auth/dotgan/
 
 - auth: `none`/`all`/선택 repository 정확 일치 push 판정, 비활성 계정 거부,
   캐시 무효화, repository 간 blob mount, 시스템 credential
-- store: sqlite 마이그레이션·CRUD·세션 라이프사이클 (postgres는 동일한 포터블 SQL + rebind 테스트로 커버)
+- store: sqlite 마이그레이션·CRUD·세션 라이프사이클 (postgres는 동일한 포터블 SQL + rebind 테스트로 커버).
+  `DOTGAN_TEST_MYSQL_ADMIN_URL`을 주면 store 전체 테스트와 백업 왕복 테스트가 그 서버의 새 MySQL
+  database에서 돈다:
+
+  ```bash
+  docker run -d --name dotgan-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
+  DOTGAN_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
+    go test ./console/store/ ./cmd/dotgan-backup/
+  ```
 - session: 만료·폐기·비밀번호 변경 시 타 세션 무효화, JWT 시크릿 재기동 유지
 
 E2E는 docker compose로: secret 발급 → `docker login`/push → UI 확인 → secret 삭제 → 즉시 401.

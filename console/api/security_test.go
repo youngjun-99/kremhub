@@ -71,7 +71,7 @@ func TestConsoleEndpointRoleMatrixDefaultDeny(t *testing.T) {
 		{"GET /api/sessions", developers()}, {"DELETE /api/sessions/{id}", developers()},
 		{"GET /api/settings", admins()}, {"PUT /api/settings", admins()}, {"GET /api/logs", admins()},
 		{"GET /api/robots", admins()}, {"POST /api/robots", admins()}, {"PATCH /api/robots/{id}", admins()}, {"POST /api/robots/{id}/rotate", admins()}, {"DELETE /api/robots/{id}", admins()},
-		{"GET /api/repositories", allOperators()}, {"DELETE /api/repository", admins()}, {"GET /api/repo-policy", admins()}, {"PUT /api/repo-policy", admins()},
+		{"GET /api/registry", allOperators()}, {"GET /api/repositories", allOperators()}, {"DELETE /api/repository", admins()}, {"GET /api/repo-policy", admins()}, {"PUT /api/repo-policy", admins()},
 		{"POST /api/maintenance/cleanup", admins()}, {"POST /api/maintenance/gc", admins()}, {"GET /api/maintenance/gc/runs", admins()}, {"GET /api/maintenance/gc/settings", admins()}, {"PUT /api/maintenance/gc/settings", admins()}, {"GET /api/storage/usage", admins()},
 		{"GET /api/repository-quotas", admins()}, {"PUT /api/repository-quota", admins()}, {"DELETE /api/repository-quota", admins()},
 		{"GET /api/webhooks", admins()}, {"POST /api/webhooks", admins()}, {"PUT /api/webhooks/{id}", admins()}, {"DELETE /api/webhooks/{id}", admins()}, {"POST /api/webhooks/{id}/rotate", admins()}, {"GET /api/webhooks/{id}/deliveries", admins()},

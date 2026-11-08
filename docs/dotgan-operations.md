@@ -103,9 +103,11 @@ Dotgan disables that optimization and returns the standard upload fallback so
 the final commit is checked. Unlimited targets retain cross-repository mounts.
 
 Quota reservations are serialized by locking the repository quota row. Once a
-baseline is initialized, Dotgan processes that share the same PostgreSQL
-database therefore include concurrent commits in the check and do not
-intentionally allow a small concurrency overrun. SQLite serializes writes
+baseline is initialized, Dotgan processes that share the same PostgreSQL or
+MySQL database therefore include concurrent commits in the check and do not
+intentionally allow a small concurrency overrun. On MySQL these transactions
+run at READ COMMITTED, so a waiter sees what the previous lock holder
+committed, as with PostgreSQL's default. SQLite serializes writes
 through its single Store connection. Quota creation and baseline refresh use
 the in-process mutation pause; an HA deployment must route those Admin actions
 through a maintenance window that pauses every registry replica. Temporary
@@ -147,6 +149,17 @@ SQLite uses `VACUUM INTO` for a consistent compact database. PostgreSQL uses
 uses `pg_restore --clean --if-exists --exit-on-error`. Install matching major
 versions of the PostgreSQL client tools.
 
+MySQL needs no client tools. `dotgan-backup` writes `console.mysql.jsonl`
+itself from one consistent snapshot: every base table's `SHOW CREATE TABLE`
+statement and its rows as the server's text values, closed by a trailer that
+counts both, which `verify` checks. Restore drops and recreates the backup's
+tables with foreign key checks off, then loads every row in one transaction.
+Because MySQL commits DDL statements on their own, a restore that fails after
+it starts dropping tables leaves the database partially restored. Running the
+restore again starts over. Restore refuses a target database that holds tables
+the backup does not have, before it touches storage, and backup refuses a
+database with views, triggers, routines or events.
+
 ```bash
 # Stop registry writes first.
 dotgan-backup backup --offline --output /backup/dotgan-2026-09-04 \
@@ -159,8 +172,8 @@ dotgan-backup restore --offline --confirm RESTORE \
   --storage-root /var/lib/registry --sqlite /var/lib/registry/console.db
 ```
 
-For PostgreSQL omit `--sqlite` and set `DOTGAN_DATABASE_URL` in the process
-environment. Always run `verify` before moving backups off-host and perform a
+For PostgreSQL and MySQL omit `--sqlite` and set `DOTGAN_DATABASE_URL` in the
+process environment. A backup restores only into the engine it came from. Always run `verify` before moving backups off-host and perform a
 periodic restore drill. Database and blobs cannot be atomically restored as one
 cross-system transaction, so keep the registry stopped until both complete.
 
@@ -194,6 +207,10 @@ The repository integration drill is `TestPostgresBackupRestoreRoundTrip`. It
 requires distinct `DOTGAN_TEST_POSTGRES_SOURCE_URL` and
 `DOTGAN_TEST_POSTGRES_RESTORE_URL` values. Set
 `DOTGAN_TEST_REGISTRY_BINARY` to also start the real registry/console process.
+The MySQL drill is `TestMySQLBackupRestoreRoundTrip`, which needs only
+`DOTGAN_TEST_MYSQL_ADMIN_URL` and creates its own source and restore databases.
+It restores in place and into an empty database, and checks that a target with
+an unknown table is refused.
 
 The September 8, 2026 drill used PostgreSQL and client tools 18.6. The current
 regression archive was approximately 42 KiB with one filesystem test object and
@@ -209,7 +226,8 @@ Dotgan currently has no decryptable application-level ciphertext or separate
 encryption-key backup. Console and registry passwords are one-way bcrypt hashes;
 the drill verifies authentication against the restored hash. Webhook signing
 secrets and the generated session JWT secret are stored as plaintext database
-values and are therefore carried inside `console.pgdump`. Protect backup media
+values and are therefore carried inside `console.pgdump` (or
+`console.mysql.jsonl`). Protect backup media
 as production secret material. Adding application-level encryption at rest and
 an independently backed-up key lifecycle remains separate security work.
 
@@ -268,3 +286,12 @@ History APIs use opaque keyset cursors. Mutation APIs emit console audit
 records. New migration `0007_registry_operations.sql` is forward-only and runs
 unchanged on SQLite and PostgreSQL; all owned tables include non-null
 `created_at` and `updated_at` columns.
+
+MySQL cannot run the portable migrations unchanged (TEXT keys, partial
+indexes, `TIMESTAMP WITH TIME ZONE`), so `console/store/migrations/mysql`
+holds a MySQL form of each one under the same file name, and both record the
+same `schema_migration` versions. A new migration needs both files.
+`TestMySQLMigrationsMirrorPortableOnes` fails when they drift apart. MySQL
+commits each DDL statement on its own, so the runner treats "table, column or
+index already exists" as done when it re-runs a migration that was
+interrupted.

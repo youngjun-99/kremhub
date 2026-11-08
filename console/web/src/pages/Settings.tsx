@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type Settings as SettingsData, type User } from "../api";
 import { useLang, type MsgKey } from "../i18n";
-import { ErrorLine, Field, Loading } from "../ui";
+import { linkClick } from "../route";
+import { ErrorLine, Field, Loading, Notice, PageHeader } from "../ui";
 import { Robots } from "./Robots";
 import { Sessions } from "./Sessions";
 import { Users } from "./Users";
@@ -52,23 +53,21 @@ function NumberSetting({
   return (
     <form onSubmit={submit} className="panel max-w-md p-5">
       <ErrorLine error={error} />
-      {done && (
-        <p className="mb-3 rounded-lg border border-ok/30 bg-ok/5 px-3 py-2 text-xs font-medium text-ok">
-          {t("accountUpdatedOk")}
-        </p>
-      )}
+      {done && !dirty && <Notice>{t("accountUpdatedOk")}</Notice>}
       <Field label={label} hint={`${hint} (${min}–${max})`}>
         <input
-          className="field"
+          className="field max-w-40"
           type="number"
+          inputMode="numeric"
           min={min}
           max={max}
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
+          aria-invalid={!valid}
         />
       </Field>
       <button className="btn btn-primary mt-1" disabled={busy || !valid || !dirty}>
-        {busy ? "…" : t("save")}
+        {busy ? t("saving") : t("save")}
       </button>
     </form>
   );
@@ -84,9 +83,9 @@ function CleanupNow() {
     <div className="panel max-w-md p-5">
       <ErrorLine error={error} />
       {result !== null && (
-        <p className="mb-3 rounded-lg border border-ok/30 bg-ok/5 px-3 py-2 text-xs font-medium text-ok">
-          {t("cleanupDone")} {result}
-        </p>
+        <Notice>
+          {t("cleanupDone")} <strong className="tabular">{result}</strong>
+        </Notice>
       )}
       <button
         className="btn"
@@ -105,7 +104,7 @@ function CleanupNow() {
           }
         }}
       >
-        {busy ? "…" : t("cleanupNow")}
+        {busy ? t("starting") : t("cleanupNow")}
       </button>
     </div>
   );
@@ -118,9 +117,9 @@ const SUBTABS: { id: string; labelKey: MsgKey }[] = [
   { id: "maintenance", labelKey: "subMaintenance" },
 ];
 
-export function Settings({ me }: { me: User }) {
+export function Settings({ me, sub: requested }: { me: User; sub?: string }) {
   const { t } = useLang();
-  const [sub, setSub] = useState("users");
+  const sub = SUBTABS.some((s) => s.id === requested) ? requested! : SUBTABS[0].id;
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,22 +132,21 @@ export function Settings({ me }: { me: User }) {
 
   return (
     <div>
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold text-ink">{t("settingsTitle")}</h2>
-        <p className="mt-0.5 text-[13px] text-muted">{t("settingsDesc")}</p>
-      </div>
+      <PageHeader title={t("settingsTitle")} desc={t("settingsDesc")} />
 
-      <div className="mb-6 flex gap-1">
+      <nav className="subnav mb-7" aria-label={t("settingsTitle")}>
         {SUBTABS.map(({ id, labelKey }) => (
-          <button
+          <a
             key={id}
-            onClick={() => setSub(id)}
-            className={`subtab ${sub === id ? "active" : ""}`}
+            href={`/settings/${id}`}
+            onClick={linkClick(`/settings/${id}`)}
+            className="subtab"
+            aria-current={sub === id ? "page" : undefined}
           >
             {t(labelKey)}
-          </button>
+          </a>
         ))}
-      </div>
+      </nav>
 
       <ErrorLine error={error} />
 

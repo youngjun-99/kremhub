@@ -143,7 +143,7 @@ func (s *Store) UpdateUserRole(ctx context.Context, id string, role Role) error 
 	if !role.Valid() {
 		return fmt.Errorf("store: invalid role %q", role)
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id, passwordHash string)
 
 // DeleteUser removes a console user and their sessions.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}

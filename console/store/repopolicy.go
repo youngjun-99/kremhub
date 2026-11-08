@@ -42,8 +42,8 @@ func (s *Store) GetRepoPolicy(ctx context.Context, repo string) (*RepoPolicy, er
 // SetRepoPolicy upserts the override for repo.
 func (s *Store) SetRepoPolicy(ctx context.Context, repo string, maxImages int) error {
 	now := utcNow()
-	_, err := s.exec(ctx, `INSERT INTO repo_policy (repo, max_images, created_at, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT (repo) DO UPDATE SET max_images = excluded.max_images, updated_at = excluded.updated_at`,
+	_, err := s.exec(ctx, `INSERT INTO repo_policy (repo, max_images, created_at, updated_at) VALUES (?, ?, ?, ?)`+
+		s.upsert(`repo`, `max_images = excluded.max_images, updated_at = excluded.updated_at`),
 		repo, maxImages, now, now)
 	return err
 }

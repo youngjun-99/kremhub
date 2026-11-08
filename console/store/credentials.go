@@ -120,7 +120,7 @@ func (s *Store) CreateCredential(ctx context.Context, c *RegistryCredential) err
 	c.CanPush = c.PushScope != PushScopeNone
 	c.CreatedAt = utcNow()
 	c.UpdatedAt = c.CreatedAt
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (s *Store) GetCredentialByUsername(ctx context.Context, username string) (*
 }
 
 func (s *Store) getCredential(ctx context.Context, query string, arg any) (*RegistryCredential, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func (s *Store) getCredential(ctx context.Context, query string, arg any) (*Regi
 
 // ListCredentials returns all non-system credentials, newest first.
 func (s *Store) ListCredentials(ctx context.Context) ([]*RegistryCredential, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func (s *Store) ListCredentials(ctx context.Context) ([]*RegistryCredential, err
 
 // ListRobots returns all robot credentials, newest first.
 func (s *Store) ListRobots(ctx context.Context) ([]*RegistryCredential, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelSerializable})
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (s *Store) UpdateCredentialPassword(ctx context.Context, id, passwordHash s
 
 // RotateCredential atomically replaces the password and, when requested, expiry.
 func (s *Store) RotateCredential(ctx context.Context, id, passwordHash string, updateExpiry bool, expiresAt *time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (s *Store) UpdateCredentialLifecycle(ctx context.Context, id string, scope 
 			return err
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func (s *Store) UpdateCredentialPushAccess(ctx context.Context, id string, scope
 		return err
 	}
 	now := utcNow()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -465,7 +465,7 @@ func (s *Store) UpdateRobot(ctx context.Context, c *RegistryCredential) error {
 		return err
 	}
 	now := utcNow()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

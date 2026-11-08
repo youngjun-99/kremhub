@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,10 +40,7 @@ func (t authenticatedRoundTripper) RoundTrip(r *http.Request) (*http.Response, e
 }
 
 func newRegistryClient(addr string, useTLS bool) *registryClient {
-	_, port, err := net.SplitHostPort(addr)
-	if err != nil || port == "" {
-		port = "5000"
-	}
+	port := registryListenPort(addr)
 	scheme := "http"
 	transport := &http.Transport{}
 	if useTLS {

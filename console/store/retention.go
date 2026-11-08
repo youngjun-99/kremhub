@@ -136,7 +136,7 @@ func (s *Store) UpdateTagRetentionRule(ctx context.Context, rule *TagRetentionRu
 	if err := validateTagRetentionRule(rule); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,11 @@ func (s *Store) ObserveTag(ctx context.Context, repository, tag, digest string, 
 }
 
 func (s *Store) recordTagState(ctx context.Context, repository, tag, digest string, at time.Time, pushed bool) error {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	return s.retryConflicts(ctx, func() error { return s.recordTagStateOnce(ctx, repository, tag, digest, at, pushed) })
+}
+
+func (s *Store) recordTagStateOnce(ctx context.Context, repository, tag, digest string, at time.Time, pushed bool) error {
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
@@ -246,8 +250,8 @@ func (s *Store) recordTagState(ctx context.Context, repository, tag, digest stri
 		unreferenced = at
 	}
 	if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO registry_manifest_state
-		(repository, digest, unreferenced_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (repository, digest) DO UPDATE SET updated_at = excluded.updated_at`),
+		(repository, digest, unreferenced_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`+
+		s.upsert(`repository, digest`, `updated_at = excluded.updated_at`)),
 		repository, digest, unreferenced, at, at); err != nil {
 		return err
 	}
@@ -256,13 +260,15 @@ func (s *Store) recordTagState(ctx context.Context, repository, tag, digest stri
 		if pushed {
 			pushedAt = at
 		}
+		// pushed_at is assigned before digest because it compares against
+		// the old digest, and MySQL applies assignments in order.
 		if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO registry_tag_state
-			(repository, tag, digest, pushed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (repository, tag) DO UPDATE SET
-				digest = excluded.digest,
+			(repository, tag, digest, pushed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`+
+			s.upsert(`repository, tag`, `
 				pushed_at = CASE WHEN ? THEN excluded.pushed_at
 					WHEN registry_tag_state.digest = excluded.digest THEN registry_tag_state.pushed_at ELSE NULL END,
-				updated_at = excluded.updated_at`), repository, tag, digest, pushedAt, at, at, pushed); err != nil {
+				digest = excluded.digest,
+				updated_at = excluded.updated_at`)), repository, tag, digest, pushedAt, at, at, pushed); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, s.rebind(`UPDATE registry_manifest_state SET unreferenced_at = NULL, updated_at = ? WHERE repository = ? AND digest = ?`), at, repository, digest); err != nil {
@@ -278,7 +284,11 @@ func (s *Store) recordTagState(ctx context.Context, repository, tag, digest stri
 }
 
 func (s *Store) RecordTagDelete(ctx context.Context, repository, tag string, at time.Time) error {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	return s.retryConflicts(ctx, func() error { return s.recordTagDeleteOnce(ctx, repository, tag, at) })
+}
+
+func (s *Store) recordTagDeleteOnce(ctx context.Context, repository, tag string, at time.Time) error {
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}

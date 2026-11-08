@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, ApiError, formatDate, type User } from "../api";
 import { useLang } from "../i18n";
 import { validConsolePassword } from "../password";
-import { ErrorLine, Modal } from "../ui";
+import { ErrorLine, Field, Modal, Notice } from "../ui";
 
 /**
  * My-account modal, nginx-proxy-guard style: opened from the username in the
@@ -41,17 +41,20 @@ export function AccountModal({
   };
 
   return (
-    <Modal title={t("accountTitle")} onClose={onClose} wide>
-      <div className="mb-4 flex gap-1">
+    <Modal title={t("accountTitle")} subtitle={me.username} onClose={onClose} wide>
+      <div className="subnav mb-5" role="tablist" aria-label={t("accountTitle")}>
         {accountTabs.map((id) => (
           <button
             key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
             onClick={() => {
               setTab(id);
               setError(null);
               setSuccess(null);
             }}
-            className={`subtab ${tab === id ? "active" : ""}`}
+            className="subtab"
           >
             {id === "info" ? t("accountInfoTab") : t("accountPasswordTab")}
           </button>
@@ -59,15 +62,11 @@ export function AccountModal({
       </div>
 
       <ErrorLine error={error} />
-      {success && (
-        <p className="mb-3 rounded-lg border border-ok/30 bg-ok/5 px-3 py-2 text-xs font-medium text-ok">
-          {success}
-        </p>
-      )}
+      {success && <Notice>{success}</Notice>}
 
       {tab === "info" ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <EditableCard
               label={t("operatorId")} value={me.username} normalize={(v) => v.toLowerCase()}
               onSave={(v) => run(() => api.updateMe({ username: v }).then(() => {}), t("accountUpdatedOk"))}
@@ -82,7 +81,7 @@ export function AccountModal({
           </div>
 
           <div className="border-t border-line pt-4">
-            <button className="btn btn-danger" onClick={onLogout}>
+            <button type="button" className="btn btn-danger" onClick={onLogout}>
               {t("signOut")}
             </button>
           </div>
@@ -102,7 +101,7 @@ function InfoCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-raised/60 p-4">
       <p className="text-xs text-muted">{label}</p>
-      <p className="mt-0.5 truncate text-sm font-medium">{value || "—"}</p>
+      <p className="tabular mt-0.5 truncate text-sm font-medium">{value || "—"}</p>
     </div>
   );
 }
@@ -144,7 +143,9 @@ function EditableCard({
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="truncate text-sm font-medium">{value || "—"}</p>
           <button
-            className="text-xs font-medium text-amber hover:text-amber-hi"
+            type="button"
+            className="btn btn-ghost btn-sm -my-1 -mr-2 text-accent"
+            aria-label={`${t("edit")}: ${label}`}
             onClick={() => {
               setDraft(value);
               setEditing(true);
@@ -159,14 +160,16 @@ function EditableCard({
             className="field"
             value={draft}
             onChange={(e) => setDraft(normalize ? normalize(e.target.value) : e.target.value)}
+            aria-label={label}
             autoFocus
+            autoComplete="off"
             spellCheck={false}
           />
           <div className="flex gap-2">
-            <button className="btn btn-primary px-3 py-1.5" disabled={busy || !draft}>
+            <button className="btn btn-primary btn-sm" disabled={busy || !draft}>
               {busy ? t("saving") : t("save")}
             </button>
-            <button type="button" className="btn px-3 py-1.5" onClick={() => setEditing(false)}>
+            <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>
               {t("cancel")}
             </button>
           </div>
@@ -209,10 +212,9 @@ function PasswordForm({
   };
 
   return (
-    <form onSubmit={submit} className="max-w-sm space-y-4">
+    <form onSubmit={submit} className="max-w-sm">
       {mismatch && <ErrorLine error={t("passwordMismatch")} />}
-      <div>
-        <label className="mb-1 block text-xs text-muted">{t("currentPassword")}</label>
+      <Field label={t("currentPassword")}>
         <input
           className="field"
           type="password"
@@ -221,9 +223,8 @@ function PasswordForm({
           autoComplete="current-password"
           required
         />
-      </div>
-      <div>
-        <label className="mb-1 block text-xs text-muted">{t("newPassword")}</label>
+      </Field>
+      <Field label={t("newPassword")} hint={t("minChars")}>
         <input
           className="field"
           type="password"
@@ -233,10 +234,8 @@ function PasswordForm({
           minLength={8}
           required
         />
-        <p className="mt-1 text-xs text-faint">{t("minChars")}</p>
-      </div>
-      <div>
-        <label className="mb-1 block text-xs text-muted">{t("confirmPassword")}</label>
+      </Field>
+      <Field label={t("confirmPassword")}>
         <input
           className="field"
           type="password"
@@ -245,7 +244,7 @@ function PasswordForm({
           autoComplete="new-password"
           required
         />
-      </div>
+      </Field>
       <button className="btn btn-primary" disabled={busy || !current || !validConsolePassword(next) || !confirm}>
         {busy ? t("saving") : t("changePassphrase")}
       </button>

@@ -145,3 +145,35 @@ func TestRegistryRetentionStateTracksPushAndUntaggedTransitions(t *testing.T) {
 		}
 	}
 }
+
+// TestObservedTagMoveClearsPushTime covers the upsert that decides pushed_at
+// from the tag's previous digest. MySQL applies the SET assignments in
+// order, so this fails there if digest is assigned before pushed_at reads it.
+func TestObservedTagMoveClearsPushTime(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	pushed := time.Now().UTC().Truncate(time.Microsecond)
+	if err := s.RecordManifestPush(ctx, "org/app", "v1", "sha256:first", pushed); err != nil {
+		t.Fatal(err)
+	}
+	// Seeing the same digest again keeps the push time.
+	if err := s.ObserveTag(ctx, "org/app", "v1", "sha256:first", pushed.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	states, err := s.ListRegistryTagStates(ctx, "org/app")
+	if err != nil || len(states) != 1 || states[0].PushedAt == nil || !states[0].PushedAt.Equal(pushed) {
+		t.Fatalf("same-digest observation lost the push time: %+v, %v", states, err)
+	}
+	// Seeing the tag on another digest means its push time is unknown.
+	if err := s.ObserveTag(ctx, "org/app", "v1", "sha256:second", pushed.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	states, err = s.ListRegistryTagStates(ctx, "org/app")
+	if err != nil || len(states) != 1 || states[0].Digest != "sha256:second" || states[0].PushedAt != nil {
+		t.Fatalf("moved tag kept the old push time: %+v, %v", states[0], err)
+	}
+	old, err := s.ListUnreferencedManifestStates(ctx, "org/app", pushed.Add(time.Hour))
+	if err != nil || len(old) != 1 || old[0].Digest != "sha256:first" {
+		t.Fatalf("previous digest not marked unreferenced: %+v, %v", old, err)
+	}
+}

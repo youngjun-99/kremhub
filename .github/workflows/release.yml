@@ -12,13 +12,26 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - run: go test ./console/... ./registry/auth/dotgan/
-      - run: go vet ./console/... ./registry/auth/dotgan/
+      - run: go vet ./console/... ./registry/auth/dotgan/ ./cmd/dotgan-backup/
+      - name: store and backup tests on MySQL
+        env:
+          DOTGAN_TEST_MYSQL_ADMIN_URL: mysql://root:root@127.0.0.1:3306/mysql
+        run: go test ./console/store/ ./cmd/dotgan-backup/
 
   image:
     needs: test

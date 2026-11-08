@@ -1,17 +1,17 @@
-import { useState } from "react";
 import { useLang, type MsgKey } from "../i18n";
-import { CopyButton } from "../ui";
-import { Scans } from "./Scans";
+import { Icon } from "../icons";
+import { useEffect } from "react";
+import { linkClick, navigate } from "../route";
+import { Callout, CopyButton, PageHeader } from "../ui";
 import { StorageOperations } from "./StorageOperations";
 import { Webhooks } from "./Webhooks";
 
 const SUBTABS: Array<{
-  id: "storage" | "webhooks" | "scans" | "backup";
+  id: "storage" | "webhooks" | "backup";
   label: MsgKey;
 }> = [
   { id: "storage", label: "subStorageGc" },
   { id: "webhooks", label: "subWebhooks" },
-  { id: "scans", label: "subScanning" },
   { id: "backup", label: "subBackup" },
 ];
 
@@ -32,43 +32,47 @@ function BackupHelp() {
   const { t } = useLang();
   return (
     <div>
-      <h3 className="text-base font-semibold">{t("backupTitle")}</h3>
-      <p className="mt-1 text-[13px] text-muted">{t("backupDesc")}</p>
-      <div className="mt-5 rounded-xl border border-amber/30 bg-amber/5 p-4 text-sm leading-relaxed">
-        <strong>{t("offlineOnly")}</strong>
-        <p className="mt-1 text-muted">{t("offlineOnlyHint")}</p>
-      </div>
-      <ol className="mt-5 space-y-4">
+      <PageHeader level={2} title={t("backupTitle")} desc={t("backupDesc")} />
+      <Callout tone="warn" title={t("offlineOnly")}>
+        {t("offlineOnlyHint")}
+      </Callout>
+      <ol className="mt-5 space-y-3">
         <li className="panel p-4">
-          <strong>1. {t("stopWrites")}</strong>
-          <p className="mt-1 text-xs text-muted">{t("stopWritesHint")}</p>
+          <h3 className="text-[14px] font-semibold">
+            <span className="tabular mr-1.5 text-muted">1</span>
+            {t("stopWrites")}
+          </h3>
+          <p className="mt-1 text-[13px] text-muted">{t("stopWritesHint")}</p>
         </li>
         <li className="panel p-4">
-          <strong>2. {t("createBackup")}</strong>
+          <h3 className="text-[14px] font-semibold">
+            <span className="tabular mr-1.5 text-muted">2</span>
+            {t("createBackup")}
+          </h3>
           <div className="mt-3 flex items-start gap-2">
-            <pre className="min-w-0 grow overflow-auto rounded-lg bg-raised p-3 text-xs">
-              {BACKUP_COMMAND}
-            </pre>
-            <CopyButton text={BACKUP_COMMAND} />
+            <pre className="block min-w-0 grow">{BACKUP_COMMAND}</pre>
+            <CopyButton text={BACKUP_COMMAND} small />
           </div>
         </li>
         <li className="panel p-4">
-          <strong>3. {t("verifyBackup")}</strong>
+          <h3 className="text-[14px] font-semibold">
+            <span className="tabular mr-1.5 text-muted">3</span>
+            {t("verifyBackup")}
+          </h3>
           <div className="mt-3 flex items-start gap-2">
-            <pre className="min-w-0 grow overflow-auto rounded-lg bg-raised p-3 text-xs">
-              {VERIFY_COMMAND}
-            </pre>
-            <CopyButton text={VERIFY_COMMAND} />
+            <pre className="block min-w-0 grow">{VERIFY_COMMAND}</pre>
+            <CopyButton text={VERIFY_COMMAND} small />
           </div>
         </li>
         <li className="panel p-4">
-          <strong>4. {t("restoreBackup")}</strong>
-          <p className="mt-1 text-xs text-danger">{t("restoreWarn")}</p>
+          <h3 className="text-[14px] font-semibold">
+            <span className="tabular mr-1.5 text-muted">4</span>
+            {t("restoreBackup")}
+          </h3>
+          <p className="mt-1 text-[13px] text-danger">{t("restoreWarn")}</p>
           <div className="mt-3 flex items-start gap-2">
-            <pre className="min-w-0 grow overflow-auto rounded-lg bg-raised p-3 text-xs">
-              {RESTORE_COMMAND}
-            </pre>
-            <CopyButton text={RESTORE_COMMAND} />
+            <pre className="block min-w-0 grow">{RESTORE_COMMAND}</pre>
+            <CopyButton text={RESTORE_COMMAND} small />
           </div>
         </li>
       </ol>
@@ -76,43 +80,40 @@ function BackupHelp() {
         className="btn mt-5"
         href="https://github.com/youngjun-99/dotgan/blob/main/docs/dotgan-operations.md"
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
       >
-        {t("operationsDocs")} ↗
+        {t("operationsDocs")}
+        <Icon name="external" />
       </a>
     </div>
   );
 }
 
-export function Operations() {
+export function Operations({ sub: requested }: { sub?: string }) {
   const { t } = useLang();
-  const [sub, setSub] = useState<(typeof SUBTABS)[number]["id"]>("storage");
+  const sub = SUBTABS.find((item) => item.id === requested)?.id ?? SUBTABS[0].id;
+  // Scanning moved to its own tab; keep old /operations/scans links working.
+  useEffect(() => {
+    if (requested === "scans") navigate("/scans", { replace: true });
+  }, [requested]);
   return (
     <div>
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold">{t("operationsTitle")}</h2>
-        <p className="mt-0.5 text-[13px] text-muted">{t("operationsDesc")}</p>
-      </div>
-      <div
-        className="scrollbar-none mb-7 flex gap-1 overflow-x-auto"
-        role="tablist"
-        aria-label={t("operationsTitle")}
-      >
+      <PageHeader title={t("operationsTitle")} desc={t("operationsDesc")} />
+      <nav className="subnav mb-7" aria-label={t("operationsTitle")}>
         {SUBTABS.map((item) => (
-          <button
+          <a
             key={item.id}
-            role="tab"
-            aria-selected={sub === item.id}
-            className={`subtab ${sub === item.id ? "active" : ""}`}
-            onClick={() => setSub(item.id)}
+            href={`/operations/${item.id}`}
+            onClick={linkClick(`/operations/${item.id}`)}
+            className="subtab"
+            aria-current={sub === item.id ? "page" : undefined}
           >
             {t(item.label)}
-          </button>
+          </a>
         ))}
-      </div>
+      </nav>
       {sub === "storage" && <StorageOperations />}
       {sub === "webhooks" && <Webhooks />}
-      {sub === "scans" && <Scans />}
       {sub === "backup" && <BackupHelp />}
     </div>
   );

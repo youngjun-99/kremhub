@@ -10,7 +10,9 @@ import {
   type WebhookInput,
 } from "../api";
 import { useLang } from "../i18n";
+import { Icon } from "../icons";
 import {
+  Callout,
   Confirm,
   CopyButton,
   EmptyState,
@@ -18,6 +20,7 @@ import {
   Field,
   Loading,
   Modal,
+  PageHeader,
   Toggle,
 } from "../ui";
 
@@ -34,15 +37,15 @@ function SecretReveal({
 }) {
   const { t } = useLang();
   return (
-    <Modal title={`${t("signingSecret")} // ${name}`}>
-      <p className="mb-4 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs font-medium text-amber">
+    <Modal title={t("signingSecret")} subtitle={name}>
+      <Callout tone="warn" className="mb-4">
         {t("webhookSecretOnce")}
-      </p>
-      <div className="flex gap-2">
-        <code className="snippet grow select-all break-all">{secret}</code>
+      </Callout>
+      <div className="flex items-center gap-2">
+        <code className="snippet min-w-0 grow select-all break-all">{secret}</code>
         <CopyButton text={secret} />
       </div>
-      <button className="btn btn-primary mt-5 w-full" onClick={onClose}>
+      <button type="button" className="btn btn-primary mt-5 w-full" onClick={onClose}>
         {t("storedItClose")}
       </button>
     </Modal>
@@ -126,6 +129,7 @@ function WebhookModal({
             <input
               className="field"
               type="number"
+              inputMode="numeric"
               min={1}
               max={30}
               value={timeout}
@@ -140,16 +144,22 @@ function WebhookModal({
             value={url}
             onChange={(e) => setURL(e.target.value)}
             placeholder="https://hooks.example.com/dotgan"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
           />
         </Field>
         <fieldset className="mb-4">
           <legend className="microlabel mb-2">{t("events")}</legend>
           <div className="flex flex-wrap gap-2">
             {EVENTS.map((event) => (
-              <label key={event} className="badge cursor-pointer py-2">
+              <label
+                key={event}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-medium has-[:checked]:border-accent has-[:checked]:bg-accent/5"
+              >
                 <input
                   type="checkbox"
-                  className="mr-2 accent-amber"
+                  className="accent-primary-600"
                   checked={events.includes(event)}
                   onChange={() => toggleEvent(event)}
                 />
@@ -158,26 +168,15 @@ function WebhookModal({
             ))}
           </div>
         </fieldset>
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Toggle
-            checked={enabled}
-            onChange={setEnabled}
-            labelOn={t("enabled")}
-            labelOff={t("disabled")}
-          />
-          <Toggle
-            checked={allowPrivate}
-            onChange={setAllowPrivate}
-            labelOn={t("privateAllowed")}
-            labelOff={t("publicOnly")}
-          />
+        <div className="mb-4 flex flex-wrap gap-x-6 gap-y-2">
+          <Toggle checked={enabled} onChange={setEnabled} label={t("enabled")} />
+          <Toggle checked={allowPrivate} onChange={setAllowPrivate} label={t("allowPrivate")} />
         </div>
         {allowPrivate && (
-          <div
-            className="mb-4 rounded-lg border border-danger/40 bg-danger/5 p-3 text-xs leading-relaxed text-danger"
-            role="alert"
-          >
-            <strong>{t("ssrfWarningTitle")}</strong> {t("ssrfWarning")}
+          <div role="alert" className="mb-4">
+            <Callout tone="danger" title={t("ssrfWarningTitle")}>
+              {t("ssrfWarning")}
+            </Callout>
           </div>
         )}
         <button
@@ -226,9 +225,10 @@ function Deliveries({ endpoint }: { endpoint: WebhookEndpoint }) {
   }, [load]);
   return (
     <div className="mt-4 border-t border-line pt-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h4 className="font-semibold">{t("deliveryHistory")}</h4>
-        <button className="btn" onClick={() => load()}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h4 className="text-[14px] font-semibold">{t("deliveryHistory")}</h4>
+        <button type="button" className="btn btn-sm" onClick={() => load()}>
+          <Icon name="refresh" />
           {t("refresh")}
         </button>
       </div>
@@ -248,22 +248,24 @@ function Deliveries({ endpoint }: { endpoint: WebhookEndpoint }) {
           <tbody>
             {items.map((item) => (
               <tr key={item.id}>
-                <td>{item.eventType}</td>
+                <td className="font-mono text-[12.5px]">{item.eventType}</td>
                 <td>
                   <span
-                    className={`badge ${item.status === "delivered" ? "badge-ok" : item.status === "failed" ? "badge-danger" : "badge-amber"}`}
+                    className={`badge ${item.status === "delivered" ? "badge-ok" : item.status === "failed" ? "badge-danger" : "badge-warn"}`}
                   >
                     {item.status}
                   </span>
                 </td>
                 <td>{item.attempts}</td>
                 <td>{item.responseCode ?? "—"}</td>
-                <td title={formatDate(item.createdAt)}>
+                <td className="cell-nowrap text-muted" title={formatDate(item.createdAt)}>
                   {formatWhen(item.createdAt)}
                 </td>
                 <td>
                   <button
-                    className="text-amber-hi hover:underline"
+                    type="button"
+                    aria-expanded={expanded === item.id}
+                    className="font-medium text-accent underline-offset-2 hover:underline"
                     onClick={() =>
                       setExpanded(expanded === item.id ? null : item.id)
                     }
@@ -280,9 +282,7 @@ function Deliveries({ endpoint }: { endpoint: WebhookEndpoint }) {
                         <dt className="mt-1">{t("delivered")}</dt>
                         <dd>{formatDate(item.deliveredAt)}</dd>
                       </dl>
-                      <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-raised p-3 text-xs">
-                        {item.payload}
-                      </pre>
+                      <pre className="block max-h-64 whitespace-pre-wrap">{item.payload}</pre>
                     </div>
                   )}
                 </td>
@@ -290,7 +290,7 @@ function Deliveries({ endpoint }: { endpoint: WebhookEndpoint }) {
             ))}
             {!loading && items.length === 0 && (
               <tr>
-                <td colSpan={6} className="text-center text-muted">
+                <td colSpan={6} className="py-8 text-center text-muted">
                   {t("noDeliveries")}
                 </td>
               </tr>
@@ -300,7 +300,7 @@ function Deliveries({ endpoint }: { endpoint: WebhookEndpoint }) {
       </div>
       {loading && <Loading />}
       {cursor && !loading && (
-        <button className="btn mt-3" onClick={() => load(cursor, true)}>
+        <button type="button" className="btn mt-3" onClick={() => load(cursor, true)}>
           {t("loadMore")}
         </button>
       )}
@@ -348,15 +348,17 @@ export function Webhooks() {
   };
   return (
     <div>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="text-base font-semibold">{t("webhooksTitle")}</h3>
-          <p className="mt-0.5 text-[13px] text-muted">{t("webhooksDesc")}</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setEditing("new")}>
-          {t("addWebhook")}
-        </button>
-      </div>
+      <PageHeader
+        level={2}
+        title={t("webhooksTitle")}
+        desc={t("webhooksDesc")}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
+            <Icon name="plus" />
+            {t("addWebhook")}
+          </button>
+        }
+      />
       <ErrorLine error={error} />
       {endpoints === null ? (
         <Loading />
@@ -369,7 +371,7 @@ export function Webhooks() {
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-semibold">{endpoint.name}</h4>
+                    <h3 className="text-[14px] font-semibold">{endpoint.name}</h3>
                     <span
                       className={`badge ${endpoint.enabled ? "badge-ok" : ""}`}
                     >
@@ -390,26 +392,31 @@ export function Webhooks() {
                   <div className="mt-2 flex flex-wrap gap-1">
                     {endpoint.events.map((event) => (
                       <span className="badge" key={event}>
-                        {event}
+                        {t(`event_${event}` as "event_push")}
                       </span>
                     ))}
-                    <span className="badge">{endpoint.timeoutSeconds}s</span>
+                    <span className="badge tabular" title={t("timeoutSeconds")}>
+                      {endpoint.timeoutSeconds}s
+                    </span>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   <button
-                    className="btn"
+                    type="button"
+                    className="btn btn-sm"
+                    aria-expanded={selected === endpoint.id}
                     onClick={() =>
                       setSelected(selected === endpoint.id ? null : endpoint.id)
                     }
                   >
                     {t("deliveries")}
                   </button>
-                  <button className="btn" onClick={() => setEditing(endpoint)}>
+                  <button type="button" className="btn btn-sm" onClick={() => setEditing(endpoint)}>
                     {t("edit")}
                   </button>
                   <button
-                    className="btn"
+                    type="button"
+                    className="btn btn-sm"
                     onClick={() => updateEnabled(endpoint)}
                   >
                     {endpoint.enabled ? t("disable") : t("enable")}
@@ -417,6 +424,8 @@ export function Webhooks() {
                   <Confirm
                     action={t("rotate")}
                     message={t("rotateWebhookWarn")}
+                    target={endpoint.name}
+                    small
                     onConfirm={async () => {
                       try {
                         const r = await api.rotateWebhook(endpoint.id);
@@ -432,7 +441,9 @@ export function Webhooks() {
                   <Confirm
                     action={t("delete")}
                     message={t("deleteWebhookWarn")}
+                    target={endpoint.name}
                     danger
+                    small
                     onConfirm={async () => {
                       try {
                         await api.deleteWebhook(endpoint.id);

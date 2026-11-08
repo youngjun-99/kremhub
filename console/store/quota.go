@@ -99,15 +99,15 @@ func (s *Store) SetRepositoryQuota(ctx context.Context, repository string, limit
 		usedBytes += size
 	}
 	now := utcNow()
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.beginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO repository_quota
-		(repository, limit_bytes, used_bytes, initialized_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (repository) DO UPDATE SET limit_bytes = excluded.limit_bytes, used_bytes = excluded.used_bytes,
-			initialized_at = excluded.initialized_at, updated_at = excluded.updated_at`),
+		(repository, limit_bytes, used_bytes, initialized_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`+
+		s.upsert(`repository`, `limit_bytes = excluded.limit_bytes, used_bytes = excluded.used_bytes,
+			initialized_at = excluded.initialized_at, updated_at = excluded.updated_at`)),
 		repository, limitBytes, usedBytes, now, now, now); err != nil {
 		return err
 	}
@@ -141,11 +141,19 @@ func (s *Store) DeleteRepositoryQuota(ctx context.Context, repository string) er
 
 func (s *Store) quotaLockQuery() string {
 	query := `SELECT limit_bytes, used_bytes FROM repository_quota WHERE repository = ?`
-	if s.dialect == Postgres {
+	if s.dialect != SQLite {
 		query += ` FOR UPDATE`
 	}
 	return s.rebind(query)
 }
+
+// quotaTxOptions is the isolation every quota-row critical section runs at.
+// Under READ COMMITTED, a transaction that waited for the quota-row lock
+// reads what the previous holder committed. PostgreSQL defaults to it, and
+// MySQL needs it spelled out: its REPEATABLE READ default would read from an
+// older snapshot. SQLite has one connection per Store, so its writes are
+// serialized anyway and the driver ignores the level.
+var quotaTxOptions = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
 
 // ReserveQuotaBlob atomically includes concurrent commits in the limit check.
 // A nil reservation means the repository is unlimited or already has the blob.
@@ -156,10 +164,9 @@ func (s *Store) ReserveQuotaBlob(ctx context.Context, repository, digest, reserv
 	if reservationID == "" {
 		reservationID = uuid.NewString()
 	}
-	// PostgreSQL's default READ COMMITTED isolation plus the quota-row lock
-	// makes a waiter see reservations committed by the preceding holder.
-	// SQLite uses one connection per Store, so its writes are serialized too.
-	tx, err := s.db.BeginTx(ctx, nil)
+	// The quota-row lock plus READ COMMITTED makes a waiter see reservations
+	// committed by the preceding holder (see quotaTxOptions).
+	tx, err := s.beginTx(ctx, quotaTxOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +215,7 @@ func (s *Store) FinalizeQuotaReservation(ctx context.Context, reservation *Quota
 	if reservation == nil {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, quotaTxOptions)
 	if err != nil {
 		return err
 	}
@@ -229,9 +236,18 @@ func (s *Store) FinalizeQuotaReservation(ctx context.Context, reservation *Quota
 		return err
 	}
 	now := utcNow()
-	res, err := tx.ExecContext(ctx, s.rebind(`INSERT INTO repository_quota_blob
+	insertBlob := `INSERT INTO repository_quota_blob
 		(repository, digest, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (repository, digest) DO NOTHING`), reservation.Repository, digest, size, now, now)
+		ON CONFLICT (repository, digest) DO NOTHING`
+	if s.dialect == MySQL {
+		// MySQL has no DO NOTHING. IGNORE also turns other errors into
+		// warnings, but here a duplicate key is the only one left: the
+		// locked quota row satisfies the foreign key and every value was
+		// already stored once in the reservation row.
+		insertBlob = `INSERT IGNORE INTO repository_quota_blob
+		(repository, digest, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
+	}
+	res, err := tx.ExecContext(ctx, s.rebind(insertBlob), reservation.Repository, digest, size, now, now)
 	if err != nil {
 		return err
 	}
@@ -259,7 +275,7 @@ func (s *Store) ReleaseQuotaReservation(ctx context.Context, reservation *QuotaR
 }
 
 func (s *Store) RemoveRepositoryQuotaBlob(ctx context.Context, repository, digest string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginTx(ctx, quotaTxOptions)
 	if err != nil {
 		return err
 	}

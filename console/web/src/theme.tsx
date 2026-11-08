@@ -1,46 +1,43 @@
-// Class-based dark mode persisted in localStorage, defaulting to the system preference.
+// Dark mode as <html data-theme>, persisted in localStorage, defaulting to the system preference.
 import { useEffect, useState } from "react";
+import { useLang } from "./i18n";
+import { Icon } from "./icons";
 
 const STORAGE_KEY = "dotgan_theme";
 
 function isDark(): boolean {
-  return document.documentElement.classList.contains("dark");
+  return document.documentElement.dataset.theme === "dark";
 }
 
 export function ThemeToggle() {
+  const { t } = useLang();
   const [dark, setDark] = useState(isDark);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    localStorage.setItem(STORAGE_KEY, dark ? "dark" : "light");
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    try {
+      localStorage.setItem(STORAGE_KEY, dark ? "dark" : "light");
+    } catch {
+      // private mode: the choice lasts for this page only
+    }
+    // keep the browser chrome (mobile address bar) in step with the page
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute(
+      "content",
+      getComputedStyle(document.documentElement).getPropertyValue("--color-bg").trim(),
+    );
   }, [dark]);
 
+  const label = dark ? t("themeToLight") : t("themeToDark");
   return (
     <button
-      className="btn btn-ghost"
+      type="button"
+      className="btn btn-ghost btn-icon"
       onClick={() => setDark((d) => !d)}
-      title={dark ? "light mode" : "dark mode"}
-      aria-label="toggle theme"
+      title={label}
+      aria-label={label}
     >
-      {dark ? (
-        // sun
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-[18px] w-[18px]" aria-hidden>
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
-          />
-        </svg>
-      ) : (
-        // moon
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-[18px] w-[18px]" aria-hidden>
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
-          />
-        </svg>
-      )}
+      <Icon name={dark ? "sun" : "moon"} className="h-[18px]! w-[18px]!" />
     </button>
   );
 }

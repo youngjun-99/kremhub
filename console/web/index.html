@@ -4,15 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f8fafc" />
+    <meta name="description" content="Dotgan registry console" />
     <title>Dotgan</title>
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <script>
       // apply the stored/system theme before first paint to avoid flashing
       (function () {
-        var t = localStorage.getItem("dotgan_theme");
+        var t = null;
+        var l = null;
+        try {
+          t = localStorage.getItem("dotgan_theme");
+          l = localStorage.getItem("dotgan_lang");
+        } catch (e) {}
         var dark = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-        if (dark) document.documentElement.classList.add("dark");
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        if (l === "ko" || (!l && navigator.language.toLowerCase().indexOf("ko") === 0)) {
+          document.documentElement.lang = "ko";
+        }
       })();
     </script>
   </head>

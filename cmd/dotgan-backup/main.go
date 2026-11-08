@@ -1,6 +1,6 @@
 // dotgan-backup creates and verifies consistent filesystem registry backups.
-// Run backup and restore while registry writes are stopped. PostgreSQL
-// credentials are inherited only through DOTGAN_DATABASE_URL.
+// Run backup and restore while registry writes are stopped. PostgreSQL and
+// MySQL credentials are inherited only through DOTGAN_DATABASE_URL.
 package main
 
 import (
@@ -24,6 +24,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/distribution/distribution/v3/console/store"
 )
 
 type fileRecord struct {
@@ -121,7 +123,12 @@ func backup(args []string) error {
 		return fmt.Errorf("copy registry blobs: %w", err)
 	}
 	database := "sqlite"
-	if databaseURL := os.Getenv("DOTGAN_DATABASE_URL"); databaseURL != "" {
+	if databaseURL := os.Getenv("DOTGAN_DATABASE_URL"); databaseURL != "" && store.DialectForURL(databaseURL) == store.MySQL {
+		database = "mysql"
+		if err := dumpMySQL(context.Background(), databaseURL, filepath.Join(tmp, mysqlDumpFile)); err != nil {
+			return fmt.Errorf("MySQL dump failed: %w", err)
+		}
+	} else if databaseURL != "" {
 		database = "postgres"
 		postgresEnv, _, err := postgresCommandConfig(databaseURL)
 		if err != nil {
@@ -255,6 +262,9 @@ func restore(args []string) error {
 	if manifest.Database == "postgres" && os.Getenv("DOTGAN_DATABASE_URL") == "" {
 		return errors.New("DOTGAN_DATABASE_URL is required for PostgreSQL restore")
 	}
+	if manifest.Database == "mysql" && store.DialectForURL(os.Getenv("DOTGAN_DATABASE_URL")) != store.MySQL {
+		return errors.New("DOTGAN_DATABASE_URL must be a mysql:// URL for MySQL restore")
+	}
 	if manifest.Database == "sqlite" && *sqlitePath == "" {
 		return errors.New("--sqlite is required for SQLite restore")
 	}
@@ -265,6 +275,14 @@ func restore(args []string) error {
 		if err != nil {
 			return err
 		}
+	}
+	var mysqlTarget *mysqlRestore
+	if manifest.Database == "mysql" {
+		mysqlTarget, err = prepareMySQLRestore(context.Background(), os.Getenv("DOTGAN_DATABASE_URL"), filepath.Join(*dir, mysqlDumpFile))
+		if err != nil {
+			return fmt.Errorf("MySQL restore: %w", err)
+		}
+		defer mysqlTarget.Close()
 	}
 	dbTmp := ""
 	if manifest.Database == "sqlite" {
@@ -328,6 +346,11 @@ func restore(args []string) error {
 		if output, err := cmd.CombinedOutput(); err != nil {
 			rollbackStorage()
 			return fmt.Errorf("pg_restore failed: %w: %s", err, strings.TrimSpace(string(output)))
+		}
+	} else if manifest.Database == "mysql" {
+		if err := mysqlTarget.apply(context.Background()); err != nil {
+			rollbackStorage()
+			return fmt.Errorf("MySQL restore failed, the database may be partially restored and running restore again starts over: %w", err)
 		}
 	} else {
 		old := *sqlitePath + ".pre-restore-" + suffix
@@ -663,7 +686,7 @@ func verifyBackup(dir string) error {
 	if m.Version != 1 {
 		return fmt.Errorf("unsupported backup manifest version %d", m.Version)
 	}
-	if m.Database != "sqlite" && m.Database != "postgres" {
+	if m.Database != "sqlite" && m.Database != "postgres" && m.Database != "mysql" {
 		return errors.New("unsupported database backup type")
 	}
 	expected := make(map[string]fileRecord, len(m.Files))
@@ -691,8 +714,11 @@ func verifyBackup(dir string) error {
 		}
 	}
 	wantDatabase := "console.sqlite"
-	if m.Database == "postgres" {
+	switch m.Database {
+	case "postgres":
 		wantDatabase = "console.pgdump"
+	case "mysql":
+		wantDatabase = mysqlDumpFile
 	}
 	if _, ok := expected[wantDatabase]; !ok {
 		return fmt.Errorf("backup is missing %s", wantDatabase)
@@ -700,6 +726,10 @@ func verifyBackup(dir string) error {
 	if m.Database == "sqlite" {
 		if err := verifySQLite(filepath.Join(dir, wantDatabase)); err != nil {
 			return fmt.Errorf("SQLite integrity verification: %w", err)
+		}
+	} else if m.Database == "mysql" {
+		if _, err := scanMySQLDump(filepath.Join(dir, wantDatabase), nil, nil); err != nil {
+			return fmt.Errorf("MySQL dump verification: %w", err)
 		}
 	} else {
 		cmd := exec.CommandContext(context.Background(), "pg_restore", "--list", filepath.Join(dir, wantDatabase))

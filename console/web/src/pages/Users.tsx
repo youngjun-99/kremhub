@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, formatDate, formatWhen, type Role, type User } from "../api";
 import { useLang } from "../i18n";
 import { validConsolePassword } from "../password";
-import { Confirm, EmptyState, ErrorLine, Field, Loading, Modal } from "../ui";
+import { Icon } from "../icons";
+import { Confirm, EmptyState, ErrorLine, Field, Loading, Modal, PageHeader } from "../ui";
 
 function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { t } = useLang();
@@ -37,6 +38,8 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             value={username}
             onChange={(e) => setUsername(e.target.value.toLowerCase())}
             autoFocus
+            autoCapitalize="none"
+            autoComplete="off"
             spellCheck={false}
           />
         </Field>
@@ -88,15 +91,17 @@ export function Users({ me }: { me: User }) {
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-ink">{t("operatorsTitle")}</h2>
-          <p className="mt-0.5 text-[13px] text-muted">{t("operatorsDesc")}</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => setCreating(true)}>
-          {t("addOperator")}
-        </button>
-      </div>
+      <PageHeader
+        level={2}
+        title={t("operatorsTitle")}
+        desc={t("operatorsDesc")}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+            <Icon name="plus" />
+            {t("addOperator")}
+          </button>
+        }
+      />
 
       <ErrorLine error={error} />
 
@@ -120,34 +125,42 @@ export function Users({ me }: { me: User }) {
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
-                  <td className="text-amber-hi">
-                    {u.username}
-                    {u.id === me.id && <span className="badge badge-ok ml-2">{t("you")}</span>}
-                    {u.mustChangePassword && (
-                      <span className="badge badge-danger ml-2">{t("tempPassword")}</span>
-                    )}
-                  </td>
-                  <td className="font-sans text-muted">{u.displayName || "—"}</td>
                   <td>
-                    <select className="field min-w-32" value={u.role} onChange={async (e) => {
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                      <span className="ident">{u.username}</span>
+                      {u.id === me.id && <span className="badge badge-accent">{t("you")}</span>}
+                      {u.mustChangePassword && (
+                        <span className="badge badge-warn">{t("tempPassword")}</span>
+                      )}
+                    </span>
+                  </td>
+                  <td className="text-muted">{u.displayName || "—"}</td>
+                  <td>
+                    <select
+                      className="field field-sm w-auto min-w-32"
+                      value={u.role}
+                      aria-label={`${t("role")}: ${u.username}`}
+                      onChange={async (e) => {
                       try { await api.updateUser(u.id, { role: e.target.value as Role }); load(); }
                       catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
                     }}>
                       <option value="developer">Developer</option><option value="admin">Admin</option>
                     </select>
                   </td>
-                  <td className="text-muted" title={formatDate(u.createdAt)}>
+                  <td className="cell-nowrap text-muted" title={formatDate(u.createdAt)}>
                     {formatWhen(u.createdAt)}
                   </td>
-                  <td className="text-muted" title={formatDate(u.passwordChangedAt)}>
+                  <td className="cell-nowrap text-muted" title={formatDate(u.passwordChangedAt)}>
                     {formatWhen(u.passwordChangedAt)}
                   </td>
-                  <td className="text-right">
+                  <td className="cell-actions">
                     {u.id !== me.id && (
                       <Confirm
                         message={t("deleteOperatorWarn")}
                         action={t("delete")}
+                        target={u.username}
                         danger
+                        small
                         onConfirm={async () => {
                           try {
                             await api.deleteUser(u.id);

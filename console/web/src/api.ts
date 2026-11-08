@@ -395,6 +395,7 @@ export const api = {
   deleteRobot: (id: string) =>
     req<{ ok: boolean }>("DELETE", `/api/robots/${id}`),
 
+  getRegistry: () => req<{ host: string }>("GET", "/api/registry"),
   listRepositories: () =>
     req<{ repositories: string[] }>("GET", "/api/repositories"),
   deleteRepository: (repository: string) =>
@@ -568,25 +569,35 @@ export function formatBytes(n: number): string {
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-export function formatWhen(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const ko = localStorage.getItem("dotgan_lang") === "ko";
-  const t = new Date(iso).getTime();
-  const diff = Date.now() - t;
-  const abs = Math.abs(diff);
-  const min = 60_000;
-  const hour = 60 * min;
-  const day = 24 * hour;
-  if (abs < min) return ko ? "방금" : "just now";
-  let rel: string;
-  if (abs < hour) rel = `${Math.floor(abs / min)}m`;
-  else if (abs < day) rel = `${Math.floor(abs / hour)}h`;
-  else rel = `${Math.floor(abs / day)}d`;
-  if (ko) return diff > 0 ? `${rel} 전` : `${rel} 후`;
-  return diff > 0 ? `${rel} ago` : `in ${rel}`;
+// The UI language lives on <html lang> (set by LangProvider).
+function uiLocale(): string {
+  return document.documentElement.lang === "ko" ? "ko" : "en";
 }
 
+/** Relative time in the UI language: "3분 전", "in 2 hr", "yesterday". */
+export function formatWhen(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const locale = uiLocale();
+  const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 60) return locale === "ko" ? "방금" : "just now";
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ["year", 365 * 86400],
+    ["month", 30 * 86400],
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ];
+  const [unit, size] = units.find(([, s]) => abs >= s) ?? units[units.length - 1];
+  return rtf.format(Math.trunc(seconds / size), unit);
+}
+
+/** Absolute local date and time, for tooltips and detail views. */
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toISOString().slice(0, 16).replace("T", " ");
+  return new Intl.DateTimeFormat(uiLocale(), {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(iso));
 }

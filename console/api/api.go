@@ -21,17 +21,21 @@ const CookieName = "dotgan_console"
 
 // Handler bundles the console API dependencies.
 type Handler struct {
-	store       *store.Store
-	sessions    *session.Manager
-	registry    *registryClient
-	storageRoot string // filesystem storage root ("" for other drivers)
-	mux         *http.ServeMux
-	jobs        *maintenanceJobs
-	retention   *retentionEngine
-	quotas      *quotaManager
-	webhooks    *webhookManager
-	scans       *scanManager
-	routeSpecs  []routeSpec
+	store    *store.Store
+	sessions *session.Manager
+	registry *registryClient
+	// registryPort and registryTLS describe the registry's own listener,
+	// used to tell operators which address to log in and push to.
+	registryPort string
+	registryTLS  bool
+	storageRoot  string // filesystem storage root ("" for other drivers)
+	mux          *http.ServeMux
+	jobs         *maintenanceJobs
+	retention    *retentionEngine
+	quotas       *quotaManager
+	webhooks     *webhookManager
+	scans        *scanManager
+	routeSpecs   []routeSpec
 }
 
 // New builds the console API. registryAddr is the registry's own HTTP address
@@ -39,10 +43,12 @@ type Handler struct {
 // registry itself terminates TLS. storageRoot enables repository-wide deletes.
 func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS bool, storageRoot string) *Handler {
 	h := &Handler{
-		store:       s,
-		sessions:    sm,
-		registry:    newRegistryClient(registryAddr, registryTLS),
-		storageRoot: storageRoot,
+		store:        s,
+		sessions:     sm,
+		registry:     newRegistryClient(registryAddr, registryTLS),
+		storageRoot:  storageRoot,
+		registryPort: registryListenPort(registryAddr),
+		registryTLS:  registryTLS,
 	}
 	h.retention = newRetentionEngine(s, h.registry)
 	h.quotas = newQuotaManager(s, h.registry)
@@ -95,6 +101,7 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 		{routeSpec{Pattern: "PATCH /api/robots/{id}", Roles: admins()}, h.handleUpdateRobot},
 		{routeSpec{Pattern: "POST /api/robots/{id}/rotate", Roles: admins()}, h.handleRotateRobot},
 		{routeSpec{Pattern: "DELETE /api/robots/{id}", Roles: admins()}, h.handleDeleteRobot},
+		{routeSpec{Pattern: "GET /api/registry", Roles: allOperators()}, h.handleRegistryInfo},
 		{routeSpec{Pattern: "GET /api/repositories", Roles: allOperators()}, h.handleListRepositories},
 		{routeSpec{Pattern: "DELETE /api/repository", Roles: admins()}, h.handleDeleteRepository},
 		{routeSpec{Pattern: "GET /api/repo-policy", Roles: admins()}, h.handleGetRepoPolicy},
