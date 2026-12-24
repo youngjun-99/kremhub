@@ -2,23 +2,23 @@ package console
 
 import (
 	"context"
-	"os"
 
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 )
 
 const (
 	// EnvAdminUser / EnvAdminPassword seed the first console account when the
 	// console_user table is empty. Ignored afterwards.
-	EnvAdminUser     = "DOTGAN_ADMIN_USER"
-	EnvAdminPassword = "DOTGAN_ADMIN_PASSWORD"
+	EnvAdminUser     = "KREMHUB_ADMIN_USER"
+	EnvAdminPassword = "KREMHUB_ADMIN_PASSWORD"
 )
 
 // bootstrapAdmin creates the initial console account on an empty database.
-// Without DOTGAN_ADMIN_PASSWORD the account is admin/admin with
+// Without KREMHUB_ADMIN_PASSWORD the account is admin/admin with
 // must_change_password set — the UI forces a password change right after the
 // first login.
 func bootstrapAdmin(ctx context.Context, s *store.Store) error {
@@ -30,12 +30,12 @@ func bootstrapAdmin(ctx context.Context, s *store.Store) error {
 		return nil
 	}
 
-	username := os.Getenv(EnvAdminUser)
+	username := legacyenv.Getenv(EnvAdminUser)
 	if username == "" {
 		username = "admin"
 	}
 
-	password := os.Getenv(EnvAdminPassword)
+	password := legacyenv.Getenv(EnvAdminPassword)
 	defaulted := password == ""
 	if defaulted {
 		password = "admin"
@@ -56,10 +56,10 @@ func bootstrapAdmin(ctx context.Context, s *store.Store) error {
 	}
 
 	if defaulted {
-		logrus.Warnf("dotgan console: created initial account %s/admin — "+
+		logrus.Warnf("kremhub console: created initial account %s/admin — "+
 			"the console will require a password change on first login", username)
 	} else {
-		logrus.Infof("dotgan console: created initial account %q", username)
+		logrus.Infof("kremhub console: created initial account %q", username)
 	}
 	return nil
 }

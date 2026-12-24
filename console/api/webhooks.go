@@ -140,8 +140,12 @@ func postWebhook(parent context.Context, e *store.WebhookEndpoint, eventType str
 	mac := hmac.New(sha256.New, []byte(e.SigningSecret))
 	_, _ = mac.Write(payload)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Dotgan-Event", eventType)
-	req.Header.Set("X-Dotgan-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	signature := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	// Receivers written before the project was renamed read X-Dotgan-*.
+	for _, prefix := range []string{"X-Kremhub-", "X-Dotgan-"} {
+		req.Header.Set(prefix+"Event", eventType)
+		req.Header.Set(prefix+"Signature", signature)
+	}
 	client := &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: safeDialer(e.AllowPrivate)}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are disabled") }}
 	resp, err := client.Do(req)
 	if err != nil {

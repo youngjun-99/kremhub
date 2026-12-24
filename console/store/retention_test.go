@@ -10,9 +10,9 @@ import (
 )
 
 func TestPostgresTagRetentionRoundTrip(t *testing.T) {
-	dsn := os.Getenv("DOTGAN_TEST_POSTGRES_URL")
+	dsn := os.Getenv("KREMHUB_TEST_POSTGRES_URL")
 	if dsn == "" {
-		t.Skip("DOTGAN_TEST_POSTGRES_URL is not set")
+		t.Skip("KREMHUB_TEST_POSTGRES_URL is not set")
 	}
 	ctx := context.Background()
 	s, err := Open(ctx, Postgres, dsn)

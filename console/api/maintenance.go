@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 	"github.com/distribution/distribution/v3/internal/registryevents"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/sirupsen/logrus"
@@ -124,9 +125,9 @@ func (j *maintenanceJobs) runGC(id string) {
 		_ = j.store.UpdateGCRun(context.Background(), id, status, detail, &started, &at)
 		registryevents.Emit(registryevents.Event{Type: "gc", Detail: status})
 	}
-	configPath := os.Getenv("DOTGAN_GC_CONFIG")
+	configPath := legacyenv.Getenv("KREMHUB_GC_CONFIG")
 	if configPath == "" {
-		finish("failed", "DOTGAN_GC_CONFIG is not configured")
+		finish("failed", "KREMHUB_GC_CONFIG is not configured")
 		return
 	}
 	if !run.DryRun {
@@ -172,7 +173,7 @@ func (j *maintenanceJobs) runGC(id string) {
 	// listener against the first post-GC push.
 	if !run.DryRun && j.quotas != nil {
 		if err := j.quotas.reconcileAll(ctx); err != nil {
-			logrus.Warnf("dotgan: reconcile repository quotas after GC: %v", err)
+			logrus.Warnf("kremhub: reconcile repository quotas after GC: %v", err)
 			detail += "\nwarning: repository quota reconciliation failed; accounting remains conservative until the next successful reconciliation"
 		}
 	}

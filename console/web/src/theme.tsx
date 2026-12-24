@@ -1,43 +1,60 @@
-// Dark mode as <html data-theme>, persisted in localStorage, defaulting to the system preference.
-import { useEffect, useState } from "react";
+// Light/dark mode: <html data-theme> (set in index.html before first paint) and
+// the Astryx Theme stay in step; the choice persists in localStorage.
+import { Theme } from "@astryxdesign/core/theme";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Moon, Sun } from "lucide-react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useLang } from "./i18n";
-import { Icon } from "./icons";
+import { kremhubTheme } from "./theme/kremhubTheme";
 
-const STORAGE_KEY = "dotgan_theme";
+const STORAGE_KEY = "kremhub_theme";
 
-function isDark(): boolean {
-  return document.documentElement.dataset.theme === "dark";
+type Mode = "light" | "dark";
+const ModeContext = createContext<{ mode: Mode; toggle: () => void }>(null!);
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [mode, setMode] = useState<Mode>(() =>
+    document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = mode;
+    // keep the browser chrome (mobile address bar) in step with the page
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", mode === "dark" ? "#111315" : "#f8f9fa");
+  }, [mode]);
+
+  const toggle = () => {
+    const next = mode === "dark" ? "light" : "dark";
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // private mode: the choice lasts for this page only
+    }
+    setMode(next);
+  };
+
+  return (
+    <ModeContext.Provider value={{ mode, toggle }}>
+      <Theme theme={kremhubTheme} mode={mode}>
+        {children}
+      </Theme>
+    </ModeContext.Provider>
+  );
 }
 
 export function ThemeToggle() {
   const { t } = useLang();
-  const [dark, setDark] = useState(isDark);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    try {
-      localStorage.setItem(STORAGE_KEY, dark ? "dark" : "light");
-    } catch {
-      // private mode: the choice lasts for this page only
-    }
-    // keep the browser chrome (mobile address bar) in step with the page
-    const meta = document.querySelector('meta[name="theme-color"]');
-    meta?.setAttribute(
-      "content",
-      getComputedStyle(document.documentElement).getPropertyValue("--color-bg").trim(),
-    );
-  }, [dark]);
-
-  const label = dark ? t("themeToLight") : t("themeToDark");
+  const { mode, toggle } = useContext(ModeContext);
+  const label = mode === "dark" ? t("themeToLight") : t("themeToDark");
   return (
-    <button
-      type="button"
-      className="btn btn-ghost btn-icon"
-      onClick={() => setDark((d) => !d)}
-      title={label}
-      aria-label={label}
-    >
-      <Icon name={dark ? "sun" : "moon"} className="h-[18px]! w-[18px]!" />
-    </button>
+    <IconButton
+      label={label}
+      tooltip={label}
+      variant="ghost"
+      onClick={toggle}
+      icon={mode === "dark" ? <Sun size={18} strokeWidth={1.75} /> : <Moon size={18} strokeWidth={1.75} />}
+    />
   );
 }

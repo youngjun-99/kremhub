@@ -85,12 +85,12 @@ func (e *retentionEngine) handleRegistryEvent(event registryevents.Event) {
 func (e *retentionEngine) runEnabled(ctx context.Context) {
 	rules, err := e.store.ListTagRetentionRules(ctx, true)
 	if err != nil {
-		logrus.Warnf("dotgan: list tag retention rules: %v", err)
+		logrus.Warnf("kremhub: list tag retention rules: %v", err)
 		return
 	}
 	for _, rule := range rules {
 		if _, err := e.runRule(ctx, rule, false, "system:retention"); err != nil {
-			logrus.Warnf("dotgan: tag retention for %s: %v", rule.Repository, err)
+			logrus.Warnf("kremhub: tag retention for %s: %v", rule.Repository, err)
 		}
 	}
 }

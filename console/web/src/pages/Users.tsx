@@ -1,11 +1,34 @@
+import { Selector } from "@astryxdesign/core/Selector";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, formatDate, formatWhen, type Role, type User } from "../api";
+import { api, type Role, type User } from "../api";
 import { useLang } from "../i18n";
 import { validConsolePassword } from "../password";
-import { Icon } from "../icons";
-import { Confirm, EmptyState, ErrorLine, Field, Loading, Modal, PageHeader } from "../ui";
+import {
+  Actions,
+  Badge,
+  Button,
+  DataTable,
+  ErrorLine,
+  errorText,
+  FormDialog,
+  ICON,
+  IdentInput,
+  Loading,
+  Muted,
+  Page,
+  PageHeader,
+  Status,
+  When,
+} from "../ui";
 
-function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+const ROLES = [
+  { value: "developer", label: "Developer" },
+  { value: "admin", label: "Admin" },
+];
+
+function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { t } = useLang();
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -14,8 +37,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -23,55 +45,43 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
       onCreated();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(errorText(err));
       setBusy(false);
     }
   };
 
   return (
-    <Modal title={t("addOperatorTitle")} onClose={onClose}>
-      <form onSubmit={submit}>
-        <ErrorLine error={error} />
-        <Field label={t("operatorId")}>
-          <input
-            className="field"
-            value={username}
-            onChange={(e) => setUsername(e.target.value.toLowerCase())}
-            autoFocus
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Field label={t("displayName")}>
-          <input
-            className="field"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </Field>
-        <Field label={t("passphrase")} hint={t("passphraseHint")}>
-          <input
-            className="field"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-        </Field>
-        <Field label={t("role")}>
-          <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            <option value="developer">Developer</option><option value="admin">Admin</option>
-          </select>
-        </Field>
-        <button
-          className="btn btn-primary mt-2 w-full"
-          disabled={busy || !username || !validConsolePassword(password)}
-        >
-          {busy ? t("creating") : t("createOperator")}
-        </button>
-      </form>
-    </Modal>
+    <FormDialog
+      title={t("addOperatorTitle")}
+      submitLabel={busy ? t("creating") : t("createOperator")}
+      isBusy={busy}
+      isDisabled={!username || !validConsolePassword(password)}
+      error={error}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      <IdentInput
+        label={t("operatorId")}
+        value={username}
+        onChange={(value) => setUsername(value.toLowerCase())}
+        hasAutoFocus
+      />
+      <TextInput label={t("displayName")} value={displayName} onChange={setDisplayName} />
+      <TextInput
+        type="password"
+        label={t("passphrase")}
+        description={t("passphraseHint")}
+        value={password}
+        onChange={setPassword}
+        autoComplete="new-password"
+      />
+      <Selector
+        label={t("role")}
+        options={ROLES}
+        value={role}
+        onChange={(value) => setRole(value as Role)}
+      />
+    </FormDialog>
   );
 }
 
@@ -84,102 +94,105 @@ export function Users({ me }: { me: User }) {
   const load = useCallback(() => {
     api
       .listUsers()
-      .then((r) => setUsers(r.users))
-      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+      .then((r) => {
+        setUsers(r.users);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
 
+  const attempt = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   return (
-    <div>
+    <Page>
       <PageHeader
-        level={2}
         title={t("operatorsTitle")}
         desc={t("operatorsDesc")}
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-            <Icon name="plus" />
-            {t("addOperator")}
-          </button>
+          <Button
+            variant="primary"
+            label={t("addOperator")}
+            icon={<Plus {...ICON} />}
+            onClick={() => setCreating(true)}
+          />
         }
       />
-
       <ErrorLine error={error} />
-
       {users === null ? (
-        <Loading />
-      ) : users.length === 0 ? (
-        <EmptyState>{t("operatorsEmpty")}</EmptyState>
+        !error && <Loading />
       ) : (
-        <div className="panel mb-6 overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("operator")}</th>
-                <th>{t("displayName")}</th>
-                <th>{t("role")}</th>
-                <th>{t("created")}</th>
-                <th>{t("passwordChanged")}</th>
-                <th className="text-right">{t("ops")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td>
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      <span className="ident">{u.username}</span>
-                      {u.id === me.id && <span className="badge badge-accent">{t("you")}</span>}
-                      {u.mustChangePassword && (
-                        <span className="badge badge-warn">{t("tempPassword")}</span>
-                      )}
-                    </span>
-                  </td>
-                  <td className="text-muted">{u.displayName || "—"}</td>
-                  <td>
-                    <select
-                      className="field field-sm w-auto min-w-32"
-                      value={u.role}
-                      aria-label={`${t("role")}: ${u.username}`}
-                      onChange={async (e) => {
-                      try { await api.updateUser(u.id, { role: e.target.value as Role }); load(); }
-                      catch (err) { setError(err instanceof ApiError ? err.message : String(err)); }
-                    }}>
-                      <option value="developer">Developer</option><option value="admin">Admin</option>
-                    </select>
-                  </td>
-                  <td className="cell-nowrap text-muted" title={formatDate(u.createdAt)}>
-                    {formatWhen(u.createdAt)}
-                  </td>
-                  <td className="cell-nowrap text-muted" title={formatDate(u.passwordChangedAt)}>
-                    {formatWhen(u.passwordChangedAt)}
-                  </td>
-                  <td className="cell-actions">
-                    {u.id !== me.id && (
-                      <Confirm
-                        message={t("deleteOperatorWarn")}
-                        action={t("delete")}
-                        target={u.username}
-                        danger
-                        small
-                        onConfirm={async () => {
-                          try {
-                            await api.deleteUser(u.id);
-                            load();
-                          } catch (e) {
-                            setError(e instanceof ApiError ? e.message : String(e));
-                          }
-                        }}
-                      />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label={t("operatorsTitle")}
+          rows={users}
+          rowKey={(user) => user.id}
+          empty={t("operatorsEmpty")}
+          columns={[
+            {
+              key: "operator",
+              header: t("operator"),
+              cell: (user) => (
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <span className="ident">{user.username}</span>
+                  {user.id === me.id && <Badge label={t("you")} />}
+                  {user.mustChangePassword && <Status tone="warning">{t("tempPassword")}</Status>}
+                </span>
+              ),
+            },
+            {
+              key: "display",
+              header: t("displayName"),
+              cell: (user) => <Muted>{user.displayName || "—"}</Muted>,
+            },
+            {
+              key: "role",
+              header: t("role"),
+              cell: (user) => (
+                <Selector
+                  size="sm"
+                  width={132}
+                  label={`${t("role")}: ${user.username}`}
+                  isLabelHidden
+                  options={ROLES}
+                  value={user.role}
+                  onChange={(value) =>
+                    void attempt(() => api.updateUser(user.id, { role: value as Role }))
+                  }
+                />
+              ),
+            },
+            { key: "created", header: t("created"), cell: (user) => <When at={user.createdAt} /> },
+            {
+              key: "password",
+              header: t("passwordChanged"),
+              cell: (user) => <When at={user.passwordChangedAt} />,
+            },
+          ]}
+          actions={(user) =>
+            user.id !== me.id && (
+              <Actions
+                target={user.username}
+                more={[
+                  {
+                    label: t("delete"),
+                    confirm: t("deleteOperatorWarn"),
+                    danger: true,
+                    run: () => attempt(() => api.deleteUser(user.id)),
+                  },
+                ]}
+              />
+            )
+          }
+        />
       )}
-
-      {creating && <CreateUserModal onClose={() => setCreating(false)} onCreated={load} />}
-    </div>
+      {creating && <CreateDialog onClose={() => setCreating(false)} onCreated={load} />}
+    </Page>
   );
 }

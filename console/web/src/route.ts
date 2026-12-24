@@ -1,8 +1,8 @@
 // Minimal history-API routing: the URL holds the tab, the sub-tab and the
 // selected repository, so every view can be bookmarked, shared and reloaded.
-import { useSyncExternalStore, type MouseEvent } from "react";
+import { createElement, useSyncExternalStore, type ComponentProps, type MouseEvent } from "react";
 
-const EVENT = "dotgan:navigate";
+const EVENT = "kremhub:navigate";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -71,4 +71,20 @@ export function linkClick(path: string) {
     event.preventDefault();
     navigate(path);
   };
+}
+
+/**
+ * The anchor every Astryx link renders (see LinkProvider in main.tsx): in-app
+ * paths navigate in place, everything else is a normal link.
+ */
+export function AppLink({ href = "", onClick, ...props }: ComponentProps<"a">) {
+  const inApp = href.startsWith("/") && !props.target && !props.download;
+  return createElement("a", {
+    ...props,
+    href,
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+      onClick?.(event);
+      if (inApp) linkClick(href)(event);
+    },
+  });
 }

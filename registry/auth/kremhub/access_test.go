@@ -1,10 +1,11 @@
-package dotgan
+package kremhub
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -349,5 +350,13 @@ func TestPullIsAlwaysGranted(t *testing.T) {
 	if _, err := ac.Authorized(request("pusher", "pw"),
 		auth.Access{Resource: auth.Resource{Type: "registry", Name: "catalog"}, Action: "*"}); err != nil {
 		t.Fatalf("catalog denied: %v", err)
+	}
+}
+
+func TestLegacyAuthNameStillWorks(t *testing.T) {
+	for _, name := range []string{"kremhub", "dotgan"} {
+		if _, err := auth.GetAccessController(name, map[string]any{}); err == nil || !strings.Contains(err.Error(), "realm") {
+			t.Errorf("auth %q must be registered and ask for a realm, got %v", name, err)
+		}
 	}
 }

@@ -27,9 +27,11 @@ import (
 )
 
 const (
-	mysqlDumpFile    = "console.mysql.jsonl"
-	mysqlDumpFormat  = "dotgan-mysql-dump"
-	mysqlDumpVersion = 1
+	mysqlDumpFile   = "console.mysql.jsonl"
+	mysqlDumpFormat = "kremhub-mysql-dump"
+	// legacyMySQLDumpFormat marks dumps written before the project was renamed.
+	legacyMySQLDumpFormat = "dotgan-mysql-dump"
+	mysqlDumpVersion      = 1
 
 	// Rows are restored in multi-row INSERTs bounded by count and size, far
 	// below MySQL's placeholder limit and default max_allowed_packet.
@@ -55,7 +57,7 @@ type mysqlDumpTable struct {
 	Columns []string
 }
 
-// openMySQL opens the database a mysql:// DOTGAN_DATABASE_URL names, with
+// openMySQL opens the database a mysql:// KREMHUB_DATABASE_URL names, with
 // the console's session settings but reading times as text.
 func openMySQL(databaseURL string) (*sql.DB, error) {
 	cfg, err := store.MySQLConfig(databaseURL)
@@ -122,14 +124,14 @@ func dumpMySQL(ctx context.Context, databaseURL, path string) error {
 		return err
 	}
 	if others > 0 {
-		return errors.New("the database also holds views, triggers, routines or events, which dotgan-backup does not copy; give Dotgan a database of its own")
+		return errors.New("the database also holds views, triggers, routines or events, which kremhub-backup does not copy; give Kremhub a database of its own")
 	}
 	tables, err := mysqlBaseTables(ctx, conn)
 	if err != nil {
 		return err
 	}
 	if len(tables) == 0 {
-		return errors.New("the database has no tables; is DOTGAN_DATABASE_URL pointing at Dotgan's database?")
+		return errors.New("the database has no tables; is KREMHUB_DATABASE_URL pointing at Kremhub's database?")
 	}
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -235,8 +237,8 @@ func scanMySQLDump(path string, onTable func(mysqlDumpTable) error, onRow func(m
 			return nil, fmt.Errorf("MySQL dump is malformed: %w", err)
 		}
 		if !header {
-			if rec.Kind != "header" || rec.Format != mysqlDumpFormat || rec.Version != mysqlDumpVersion {
-				return nil, errors.New("not a dotgan MySQL dump of a supported version")
+			if rec.Kind != "header" || (rec.Format != mysqlDumpFormat && rec.Format != legacyMySQLDumpFormat) || rec.Version != mysqlDumpVersion {
+				return nil, errors.New("not a kremhub MySQL dump of a supported version")
 			}
 			header = true
 			continue
@@ -324,7 +326,7 @@ func prepareMySQLRestore(ctx context.Context, databaseURL, path string) (*mysqlR
 	if len(extra) > 0 {
 		r.Close()
 		sort.Strings(extra)
-		return nil, fmt.Errorf("the target database holds tables the backup does not (%s); restore into an empty database or one that holds only Dotgan's tables", strings.Join(extra, ", "))
+		return nil, fmt.Errorf("the target database holds tables the backup does not (%s); restore into an empty database or one that holds only Kremhub's tables", strings.Join(extra, ", "))
 	}
 	return r, nil
 }

@@ -19,7 +19,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("DOTGAN_TRIVY_TEST_HELPER") == "1" {
+	if os.Getenv("KREMHUB_TRIVY_TEST_HELPER") == "1" {
 		username, password := os.Getenv("TRIVY_USERNAME"), os.Getenv("TRIVY_PASSWORD")
 		if username == "" || password == "" {
 			os.Exit(41)
@@ -71,10 +71,12 @@ func TestWebhookSSRFDefaultDenyAndHMAC(t *testing.T) {
 	if err := validateWebhookEndpoint(e); err == nil {
 		t.Fatal("loopback target accepted by default")
 	}
-	var signature, event string
+	var signature, event, legacySignature, legacyEvent string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		signature = r.Header.Get("X-Dotgan-Signature")
-		event = r.Header.Get("X-Dotgan-Event")
+		signature = r.Header.Get("X-Kremhub-Signature")
+		event = r.Header.Get("X-Kremhub-Event")
+		legacySignature = r.Header.Get("X-Dotgan-Signature")
+		legacyEvent = r.Header.Get("X-Dotgan-Event")
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
@@ -98,6 +100,9 @@ func TestWebhookSSRFDefaultDenyAndHMAC(t *testing.T) {
 	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	if signature != want || event != "push" {
 		t.Fatalf("headers signature=%q event=%q", signature, event)
+	}
+	if legacySignature != want || legacyEvent != "push" {
+		t.Fatalf("legacy headers signature=%q event=%q", legacySignature, legacyEvent)
 	}
 }
 
@@ -163,14 +168,14 @@ func TestTrivyRunnerRequiresRegistryAndKeepsCredentialsOutOfArgumentsAndOutput(t
 	}
 	missing := trivyRunner{path: os.Args[0], username: username, password: password}
 	_, err = missing.Scan(context.Background(), "org/app:v1")
-	if err == nil || !strings.Contains(err.Error(), "DOTGAN_SCAN_REGISTRY") {
+	if err == nil || !strings.Contains(err.Error(), "KREMHUB_SCAN_REGISTRY") {
 		t.Fatalf("missing-registry error=%v", err)
 	}
 	if strings.Contains(err.Error(), username) || strings.Contains(err.Error(), password) {
 		t.Fatal("missing-registry error exposed credentials")
 	}
 
-	t.Setenv("DOTGAN_TRIVY_TEST_HELPER", "1")
+	t.Setenv("KREMHUB_TRIVY_TEST_HELPER", "1")
 	runner := trivyRunner{path: os.Args[0], registry: "registry.internal:5000", username: username, password: password}
 	result, err := runner.Scan(context.Background(), "org/app:v1")
 	if err != nil {

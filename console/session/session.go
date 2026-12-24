@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -19,13 +18,14 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 )
 
 const (
 	// EnvJWTSecret overrides the signing secret. When unset, a secret is
 	// generated on first boot and persisted in console_setting so sessions
 	// survive restarts.
-	EnvJWTSecret = "DOTGAN_JWT_SECRET"
+	EnvJWTSecret = "KREMHUB_JWT_SECRET"
 
 	settingJWTSecret = "jwt_secret"
 
@@ -108,7 +108,7 @@ func (m *Manager) SetIdleTTL(ctx context.Context, minutes int) error {
 }
 
 func resolveSecret(ctx context.Context, s *store.Store) ([]byte, error) {
-	if v := os.Getenv(EnvJWTSecret); v != "" {
+	if v := legacyenv.Getenv(EnvJWTSecret); v != "" {
 		return []byte(v), nil
 	}
 	v, err := s.GetSetting(ctx, settingJWTSecret)
@@ -251,7 +251,7 @@ func (m *Manager) InvalidateUser(userID string) {
 }
 
 var dummyHash = func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("dotgan-dummy-password"), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte("kremhub-dummy-password"), bcrypt.DefaultCost)
 	if err != nil {
 		panic(err)
 	}

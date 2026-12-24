@@ -14,8 +14,8 @@ http:
   headers:
     X-Content-Type-Options: [nosniff]
 auth:
-  dotgan:
-    realm: dotgan
+  kremhub:
+    realm: kremhub
 health:
   storagedriver:
     enabled: true

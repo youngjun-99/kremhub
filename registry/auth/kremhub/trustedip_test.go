@@ -1,4 +1,4 @@
-package dotgan
+package kremhub
 
 import (
 	"context"

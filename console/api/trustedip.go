@@ -6,12 +6,12 @@ import (
 	"strings"
 
 	"github.com/distribution/distribution/v3/console/store"
-	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 )
 
 // handleListTrustedIPs also reports the caller's own address as access
 // decisions see it, or why it cannot be determined, so a missing
-// DOTGAN_TRUSTED_PROXIES shows up before a push fails.
+// KREMHUB_TRUSTED_PROXIES shows up before a push fails.
 func (h *Handler) handleListTrustedIPs(w http.ResponseWriter, r *http.Request) {
 	entries, err := h.store.ListTrustedPushIPs(r.Context())
 	if err != nil {
@@ -19,7 +19,7 @@ func (h *Handler) handleListTrustedIPs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	currentIP, currentIPError := "", ""
-	if addr, err := dotganauth.ClientIP(r); err != nil {
+	if addr, err := kremhubauth.ClientIP(r); err != nil {
 		currentIPError = err.Error()
 	} else {
 		currentIP = addr.String()

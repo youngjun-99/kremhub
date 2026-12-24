@@ -21,19 +21,19 @@ import (
 )
 
 // freshMySQLDatabase creates an empty database on the server that
-// DOTGAN_TEST_MYSQL_ADMIN_URL names, drops it when the test ends, and
+// KREMHUB_TEST_MYSQL_ADMIN_URL names, drops it when the test ends, and
 // returns its URL and an admin connection to it.
 func freshMySQLDatabase(t *testing.T) (string, *sql.DB) {
 	t.Helper()
-	admin := os.Getenv("DOTGAN_TEST_MYSQL_ADMIN_URL")
+	admin := os.Getenv("KREMHUB_TEST_MYSQL_ADMIN_URL")
 	if admin == "" {
-		t.Skip("DOTGAN_TEST_MYSQL_ADMIN_URL is not set")
+		t.Skip("KREMHUB_TEST_MYSQL_ADMIN_URL is not set")
 	}
 	suffix := make([]byte, 6)
 	if _, err := rand.Read(suffix); err != nil {
 		t.Fatal(err)
 	}
-	name := "dotgan_backup_test_" + hex.EncodeToString(suffix)
+	name := "kremhub_backup_test_" + hex.EncodeToString(suffix)
 	cfg, err := store.MySQLConfig(admin)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 	if err := s.CreateTagImmutabilityRule(ctx, rule); err != nil {
 		t.Fatal(err)
 	}
-	webhook := &store.WebhookEndpoint{Name: "hook", URL: "https://example.test/dotgan", Events: []string{"push", "scan"}, SigningSecret: "secret", Enabled: true, TimeoutSeconds: 17}
+	webhook := &store.WebhookEndpoint{Name: "hook", URL: "https://example.test/kremhub", Events: []string{"push", "scan"}, SigningSecret: "secret", Enabled: true, TimeoutSeconds: 17}
 	if err := s.CreateWebhookEndpoint(ctx, webhook); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupDir := filepath.Join(base, "backup")
-	t.Setenv("DOTGAN_DATABASE_URL", sourceURL)
+	t.Setenv("KREMHUB_DATABASE_URL", sourceURL)
 	if err := backup([]string{"--offline", "--output", backupDir, "--storage-root", storage}); err != nil {
 		t.Fatalf("backup MySQL: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		clearPreRestore(t)
-		t.Setenv("DOTGAN_DATABASE_URL", sourceURL)
+		t.Setenv("KREMHUB_DATABASE_URL", sourceURL)
 		if err := restore([]string{"--offline", "--confirm", "RESTORE", "--backup", backupDir, "--storage-root", storage}); err != nil {
 			t.Fatalf("restore MySQL in place: %v", err)
 		}
@@ -257,7 +257,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 
 	t.Run("into an empty database", func(t *testing.T) {
 		clearPreRestore(t)
-		t.Setenv("DOTGAN_DATABASE_URL", restoreURL)
+		t.Setenv("KREMHUB_DATABASE_URL", restoreURL)
 		if err := restore([]string{"--offline", "--confirm", "RESTORE", "--backup", backupDir, "--storage-root", storage}); err != nil {
 			t.Fatalf("restore MySQL into a new database: %v", err)
 		}
@@ -271,7 +271,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(storage, "blob"), []byte("untouched"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("DOTGAN_DATABASE_URL", restoreURL)
+		t.Setenv("KREMHUB_DATABASE_URL", restoreURL)
 		err := restore([]string{"--offline", "--confirm", "RESTORE", "--backup", backupDir, "--storage-root", storage})
 		if err == nil || !strings.Contains(err.Error(), "added_after_backup") {
 			t.Fatalf("restore over an unknown table=%v", err)
@@ -282,7 +282,7 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 	})
 
 	t.Run("refuses a PostgreSQL URL", func(t *testing.T) {
-		t.Setenv("DOTGAN_DATABASE_URL", "postgres://u:p@127.0.0.1/dotgan")
+		t.Setenv("KREMHUB_DATABASE_URL", "postgres://u:p@127.0.0.1/kremhub")
 		if err := restore([]string{"--offline", "--confirm", "RESTORE", "--backup", backupDir, "--storage-root", storage}); err == nil {
 			t.Fatal("MySQL backup restored through a PostgreSQL URL")
 		}
@@ -298,11 +298,19 @@ func TestMySQLDumpVerificationRejectsDamage(t *testing.T) {
 		}
 		return path
 	}
-	header := `{"kind":"header","format":"dotgan-mysql-dump","version":1}`
+	header := `{"kind":"header","format":"kremhub-mysql-dump","version":1}`
 	table := `{"kind":"table","table":"t","create":"CREATE TABLE t (a INT)","columns":["a"]}`
 	row := `{"kind":"row","values":["1"]}`
 	if _, err := scanMySQLDump(write(header, table, row, `{"kind":"end","tables":1,"rows":1}`), nil, nil); err != nil {
 		t.Fatalf("valid dump rejected: %v", err)
+	}
+	legacy := strings.Replace(header, "kremhub", "dotgan", 1)
+	if _, err := scanMySQLDump(write(legacy, table, row, `{"kind":"end","tables":1,"rows":1}`), nil, nil); err != nil {
+		t.Fatalf("dump written before the rename rejected: %v", err)
+	}
+	other := strings.Replace(header, "kremhub", "other", 1)
+	if _, err := scanMySQLDump(write(other, table, row, `{"kind":"end","tables":1,"rows":1}`), nil, nil); err == nil {
+		t.Fatal("dump of an unknown format accepted")
 	}
 	for name, lines := range map[string][]string{
 		"no trailer":       {header, table, row},

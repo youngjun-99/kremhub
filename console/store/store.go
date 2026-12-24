@@ -1,6 +1,6 @@
-// Package store provides the persistence layer for the dotgan console and
-// the dotgan auth backend. It speaks PostgreSQL or MySQL when
-// DOTGAN_DATABASE_URL is set (a mysql:// URL selects MySQL) and falls back to
+// Package store provides the persistence layer for the kremhub console and
+// the kremhub auth backend. It speaks PostgreSQL or MySQL when
+// KREMHUB_DATABASE_URL is set (a mysql:// URL selects MySQL) and falls back to
 // a local SQLite file otherwise, so a docker-compose without a database
 // server still works out of the box.
 package store
@@ -21,6 +21,8 @@ import (
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
+
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 )
 
 // Dialect identifies the SQL dialect the store is speaking.
@@ -36,11 +38,11 @@ const (
 	// EnvDatabaseURL selects a database server when set: MySQL for a
 	// mysql://user:pw@host:3306/db URL, PostgreSQL for anything else
 	// (e.g. postgres://user:pw@host/db).
-	// The DOTGAN_ prefix is deliberate: REGISTRY_* env vars are consumed by the
+	// The KREMHUB_ prefix is deliberate: REGISTRY_* env vars are consumed by the
 	// distribution configuration parser and would log noisy warnings.
-	EnvDatabaseURL = "DOTGAN_DATABASE_URL"
+	EnvDatabaseURL = "KREMHUB_DATABASE_URL"
 	// EnvSQLitePath overrides the sqlite fallback location.
-	EnvSQLitePath = "DOTGAN_SQLITE_PATH"
+	EnvSQLitePath = "KREMHUB_SQLITE_PATH"
 
 	defaultSQLitePath = "/var/lib/registry/console.db"
 )
@@ -59,14 +61,14 @@ var (
 )
 
 // Default returns the process-wide store, opening it (and running migrations)
-// on first use based on DOTGAN_DATABASE_URL / DOTGAN_SQLITE_PATH.
+// on first use based on KREMHUB_DATABASE_URL / KREMHUB_SQLITE_PATH.
 func Default() (*Store, error) {
 	defaultOnce.Do(func() {
-		if url := os.Getenv(EnvDatabaseURL); url != "" {
+		if url := legacyenv.Getenv(EnvDatabaseURL); url != "" {
 			defaultStore, defaultErr = Open(context.Background(), DialectForURL(url), url)
 			return
 		}
-		path := os.Getenv(EnvSQLitePath)
+		path := legacyenv.Getenv(EnvSQLitePath)
 		if path == "" {
 			path = defaultSQLitePath
 		}
@@ -75,7 +77,7 @@ func Default() (*Store, error) {
 	return defaultStore, defaultErr
 }
 
-// DialectForURL reports which server dialect a DOTGAN_DATABASE_URL value
+// DialectForURL reports which server dialect a KREMHUB_DATABASE_URL value
 // selects: MySQL for a mysql:// URL, PostgreSQL for anything else, which keeps
 // every value accepted before MySQL support (including libpq keyword DSNs).
 func DialectForURL(databaseURL string) Dialect {

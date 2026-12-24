@@ -1,5 +1,8 @@
-// Dependency-free i18n: a typed dictionary, a context, and a toggle.
+// i18n: a typed dictionary, a context, and a toggle. Astryx's own strings follow along.
 // Language defaults to the browser locale and persists in localStorage.
+import { InternationalizationProvider } from "@astryxdesign/core/i18n";
+import koKR from "@astryxdesign/core/locales/ko-KR.generated.js";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import {
   createContext,
   useCallback,
@@ -11,7 +14,7 @@ import {
 
 export type Lang = "en" | "ko";
 
-const STORAGE_KEY = "dotgan_lang";
+const STORAGE_KEY = "kremhub_lang";
 
 const en = {
   // login
@@ -68,7 +71,7 @@ const en = {
   // secrets
   secretsTitle: "Secrets",
   secretsDesc:
-    "docker login accounts for CI and deploy hosts. Dotgan generates each password and shows it once.",
+    "docker login accounts for CI and deploy hosts. Kremhub generates each password and shows it once.",
   issueSecret: "Issue secret",
   secretsEmpty: "No secrets yet. Issue one so CI can run docker login.",
   account: "Account",
@@ -203,7 +206,7 @@ const en = {
     "Audit log entries older than this are deleted automatically.",
   repoMaxImages: "Max images per repository (0 = unlimited)",
   repoMaxImagesHint:
-    "When a repository goes over the limit, Dotgan deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
+    "When a repository goes over the limit, Kremhub deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
   imageLimit: "Image limit",
   useDefault: "Use default",
   defaultWord: "Default",
@@ -217,7 +220,7 @@ const en = {
   robotsEmpty: "No robot accounts",
   createRobot: "Create robot",
   robotTokenTitle: "Robot token",
-  robotTokenOnce: "Shown once. Save it now; Dotgan keeps only a hash.",
+  robotTokenOnce: "Shown once. Save it now; Kremhub keeps only a hash.",
   revokeRobotWarn: "Revokes this robot account right away. Anything using its token stops working.",
 
   // policies and operations
@@ -254,7 +257,7 @@ const en = {
   trustedIpDeleteWarn: "Clients at this address need docker login again right away.",
   trustedIpCurrent: "Your current IP, as the console sees it:",
   trustedIpUnknown:
-    "Your IP can't be verified. If a reverse proxy is in front, set DOTGAN_TRUSTED_PROXIES to its address.",
+    "Your IP can't be verified. If a reverse proxy is in front, set KREMHUB_TRUSTED_PROXIES to its address.",
   retentionTitle: "Tag retention",
   retentionDesc:
     "Untag old pushes automatically, then remove manifests that stay untagged",
@@ -397,7 +400,7 @@ const en = {
   trivyReadyHint:
     "The operator-configured Trivy path and registry target are ready.",
   trivyUnavailableHint:
-    "Configure both DOTGAN_TRIVY_PATH and DOTGAN_SCAN_REGISTRY on the server. Dotgan never downloads a scanner at runtime.",
+    "Configure both KREMHUB_TRIVY_PATH and KREMHUB_SCAN_REGISTRY on the server. Kremhub never downloads a scanner at runtime.",
   scanSettings: "Scan settings",
   scanOnPush: "Scan on push",
   gcScheduleEnabled: "Run on schedule",
@@ -473,8 +476,33 @@ const en = {
   sevMedium: "Medium",
   sevLow: "Low",
   sevUnknown: "Unknown",
-  moreRepositories: "more",
   folderToggle: "Show or hide",
+
+  // navigation and shell
+  repositoryListHint: "Separate names with commas. Repositories that don't exist yet are allowed.",
+  storageDesc: "What the registry holds, per-repository limits and garbage collection",
+  maintenanceDesc: "Limits that keep the registry and its log tidy",
+  cleanupHint: "Applies the image limits and log retention now instead of waiting for the next automatic run.",
+  retentionNoDecisions: "Nothing matched. No tag or manifest would be removed.",
+  deleteRetentionWarn: "Deletes this rule. Its repository is no longer cleaned up automatically.",
+  navRegistry: "Registry",
+  navAccess: "Access",
+  navProtection: "Protection",
+  navOperations: "Operations",
+  navConsole: "Console",
+  navImmutability: "Tag immutability",
+  navRetention: "Tag retention",
+  navTrustedIps: "Push without a password",
+  findRepository: "Find a repository",
+  noRepositoryMatch: "No repository matches.",
+  allRepositories: "All repositories",
+  pullImage: "Pull",
+  moreActions: "More actions",
+  floorTitle: "Where the space goes",
+  floorOther: "Other repositories",
+  loginLead: "Every image on its own bay",
+  loginLeadDesc: "Push, pull and protect your container images from one place you run yourself.",
+  notNumber: "Enter a whole number in range",
 };
 
 const ko: typeof en = {
@@ -532,7 +560,7 @@ const ko: typeof en = {
   // secrets
   secretsTitle: "시크릿",
   secretsDesc:
-    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Dotgan이 만들고 한 번만 보여 줍니다.",
+    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Kremhub이 만들고 한 번만 보여 줍니다.",
   issueSecret: "시크릿 발급",
   secretsEmpty: "발급한 시크릿이 없습니다. 시크릿을 발급해야 CI가 docker login을 할 수 있습니다.",
   account: "계정",
@@ -717,7 +745,7 @@ const ko: typeof en = {
   trustedIpDeleteWarn: "이 IP에서는 바로 다시 docker login이 필요해집니다.",
   trustedIpCurrent: "콘솔에서 확인한 현재 내 IP:",
   trustedIpUnknown:
-    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 DOTGAN_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
+    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 KREMHUB_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
   retentionTitle: "태그 리텐션",
   retentionDesc:
     "오래된 push 태그를 자동으로 떼고, 태그 없이 남은 manifest를 삭제합니다",
@@ -859,7 +887,7 @@ const ko: typeof en = {
   trivyReadyHint:
     "운영자가 지정한 Trivy 경로와 레지스트리 대상이 준비되었습니다.",
   trivyUnavailableHint:
-    "서버에 DOTGAN_TRIVY_PATH와 DOTGAN_SCAN_REGISTRY를 모두 설정하세요. Dotgan은 실행 중 스캐너를 내려받지 않습니다.",
+    "서버에 KREMHUB_TRIVY_PATH와 KREMHUB_SCAN_REGISTRY를 모두 설정하세요. Kremhub은 실행 중 스캐너를 내려받지 않습니다.",
   scanSettings: "스캔 설정",
   scanOnPush: "push할 때 스캔",
   gcScheduleEnabled: "일정대로 실행",
@@ -934,8 +962,33 @@ const ko: typeof en = {
   sevMedium: "중간",
   sevLow: "낮음",
   sevUnknown: "미분류",
-  moreRepositories: "개 더",
   folderToggle: "펼치기/접기",
+
+  // navigation and shell
+  repositoryListHint: "이름을 쉼표로 구분하세요. 아직 없는 저장소도 넣을 수 있습니다.",
+  storageDesc: "레지스트리가 쓰는 공간과 저장소별 한도, 가비지 컬렉션",
+  maintenanceDesc: "레지스트리와 로그가 넘치지 않게 하는 한도",
+  cleanupHint: "다음 자동 실행을 기다리지 않고 이미지 한도와 로그 보관 기간을 지금 적용합니다.",
+  retentionNoDecisions: "해당하는 항목이 없습니다. 지워질 태그나 매니페스트가 없습니다.",
+  deleteRetentionWarn: "이 규칙을 삭제합니다. 저장소를 더 이상 자동으로 정리하지 않습니다.",
+  navRegistry: "레지스트리",
+  navAccess: "접근",
+  navProtection: "보호",
+  navOperations: "운영",
+  navConsole: "콘솔",
+  navImmutability: "태그 불변성",
+  navRetention: "태그 리텐션",
+  navTrustedIps: "비밀번호 없이 푸시",
+  findRepository: "저장소 찾기",
+  noRepositoryMatch: "일치하는 저장소가 없습니다.",
+  allRepositories: "전체 저장소",
+  pullImage: "받기",
+  moreActions: "더 보기",
+  floorTitle: "공간을 쓰는 저장소",
+  floorOther: "그 밖의 저장소",
+  loginLead: "이미지마다 제자리에",
+  loginLeadDesc: "컨테이너 이미지를 올리고, 받고, 지키는 일을 직접 운영하는 한곳에서 합니다.",
+  notNumber: "범위 안의 정수를 입력하세요",
 };
 
 const dicts: Record<Lang, typeof en> = { en, ko };
@@ -943,7 +996,7 @@ const dicts: Record<Lang, typeof en> = { en, ko };
 export type MsgKey = keyof typeof en;
 
 function initialLang(): Lang {
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem("dotgan_lang");
   if (stored === "en" || stored === "ko") return stored;
   return navigator.language.toLowerCase().startsWith("ko") ? "ko" : "en";
 }
@@ -967,7 +1020,12 @@ export function LangProvider({ children }: { children: ReactNode }) {
   }, [lang]);
   return (
     <LangContext.Provider value={{ lang, setLang, t }}>
-      {children}
+      <InternationalizationProvider
+        locale={lang === "ko" ? "ko-KR" : "en"}
+        messages={{ "ko-KR": koKR }}
+      >
+        {children}
+      </InternationalizationProvider>
     </LangContext.Provider>
   );
 }
@@ -976,23 +1034,18 @@ export function useLang() {
   return useContext(LangContext);
 }
 
-/** EN/KO toggle rendered in the header and on the login screen. */
+/** EN/KO toggle rendered in the rail and on the login screen. */
 export function LangToggle() {
   const { lang, setLang, t } = useLang();
   return (
-    <span className="segmented" role="group" aria-label={t("language")}>
-      {(["en", "ko"] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          onClick={() => setLang(l)}
-          lang={l}
-          aria-pressed={lang === l}
-          aria-label={l === "en" ? "English" : "한국어"}
-        >
-          {l.toUpperCase()}
-        </button>
-      ))}
-    </span>
+    <SegmentedControl
+      size="sm"
+      label={t("language")}
+      value={lang}
+      onChange={(value) => setLang(value as Lang)}
+    >
+      <SegmentedControlItem value="en" label="EN" />
+      <SegmentedControlItem value="ko" label="KO" />
+    </SegmentedControl>
   );
 }

@@ -1,4 +1,4 @@
-// Package api implements the dotgan console REST API mounted next to the
+// Package api implements the kremhub console REST API mounted next to the
 // registry's /v2/ endpoints.
 package api
 
@@ -7,17 +7,17 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
-	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 )
 
 // CookieName carries the console session JWT.
-const CookieName = "dotgan_console"
+const CookieName = "kremhub_console"
 
 // Handler bundles the console API dependencies.
 type Handler struct {
@@ -54,11 +54,11 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	h.quotas = newQuotaManager(s, h.registry)
 	h.jobs = newMaintenanceJobs(s, storageRoot, h.retention, h.quotas)
 	h.webhooks = newWebhookManager(s)
-	systemUsername, systemPassword := dotganauth.SystemCredential()
+	systemUsername, systemPassword := kremhubauth.SystemCredential()
 	h.scans = newScanManager(s, trivyRunner{
-		path: os.Getenv("DOTGAN_TRIVY_PATH"), registry: os.Getenv("DOTGAN_SCAN_REGISTRY"),
+		path: legacyenv.Getenv("KREMHUB_TRIVY_PATH"), registry: legacyenv.Getenv("KREMHUB_SCAN_REGISTRY"),
 		username: systemUsername, password: systemPassword,
-		insecure: strings.EqualFold(os.Getenv("DOTGAN_TRIVY_INSECURE"), "true"),
+		insecure: strings.EqualFold(legacyenv.Getenv("KREMHUB_TRIVY_INSECURE"), "true"),
 	})
 
 	mux := http.NewServeMux()

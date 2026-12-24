@@ -10,7 +10,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
-	dotganauth "github.com/distribution/distribution/v3/registry/auth/dotgan"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 )
 
 const minPasswordLen = 12
@@ -158,7 +158,7 @@ func (h *Handler) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 
 	// Sessions stay valid (they reference the user id); just refresh the cache.
 	h.sessions.InvalidateUser(p.User.ID)
-	dotganauth.Invalidate(oldUsername)
+	kremhubauth.Invalidate(oldUsername)
 
 	user, err := h.store.GetUser(r.Context(), p.User.ID)
 	if err != nil {
@@ -202,7 +202,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		h.sessions.InvalidateUser(id)
 		if changed, err := h.store.GetUser(r.Context(), id); err == nil {
-			dotganauth.Invalidate(changed.Username)
+			kremhubauth.Invalidate(changed.Username)
 		}
 		h.recordAudit(r, "", "role_change", "", "success", "user="+id+" role="+string(*req.Role))
 	}
@@ -277,6 +277,6 @@ func (h *Handler) handleChangeMyPassword(w http.ResponseWriter, r *http.Request)
 	// Drop the current session's cached user snapshot too, so the next
 	// request (e.g. /api/auth/me) sees must_change_password cleared.
 	h.sessions.InvalidateUser(p.User.ID)
-	dotganauth.Invalidate(p.User.Username)
+	kremhubauth.Invalidate(p.User.Username)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

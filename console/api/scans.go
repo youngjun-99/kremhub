@@ -37,17 +37,17 @@ func (t trivyRunner) configured() bool {
 
 func validScanRegistry(registry string) error {
 	if registry == "" {
-		return errors.New("DOTGAN_SCAN_REGISTRY is required")
+		return errors.New("KREMHUB_SCAN_REGISTRY is required")
 	}
 	if strings.Contains(registry, "://") || strings.ContainsAny(registry, "/@ \t\r\n") {
-		return errors.New("DOTGAN_SCAN_REGISTRY must be a registry host[:port] without scheme, path, or credentials")
+		return errors.New("KREMHUB_SCAN_REGISTRY must be a registry host[:port] without scheme, path, or credentials")
 	}
 	return nil
 }
 
 func (t trivyRunner) Scan(ctx context.Context, target string) (ScanResult, error) {
 	if t.path == "" {
-		return ScanResult{}, errors.New("Trivy unavailable: configure DOTGAN_TRIVY_PATH with a verified operator-installed binary")
+		return ScanResult{}, errors.New("Trivy unavailable: configure KREMHUB_TRIVY_PATH with a verified operator-installed binary")
 	}
 	registry := strings.TrimSuffix(strings.TrimSpace(t.registry), "/")
 	if err := validScanRegistry(registry); err != nil {

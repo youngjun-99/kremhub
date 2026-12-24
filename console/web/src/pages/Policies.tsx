@@ -1,28 +1,34 @@
+import { Banner } from "@astryxdesign/core/Banner";
+import { Text } from "@astryxdesign/core/Text";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
-  ApiError,
-  formatWhen,
-  type Role,
   type RetentionResult,
   type TagImmutabilityRule,
   type TagRetentionRule,
 } from "../api";
 import { useLang } from "../i18n";
-import { Icon } from "../icons";
 import {
-  Callout,
-  Confirm,
-  EmptyState,
+  Actions,
+  Block,
+  Button,
+  DataTable,
   ErrorLine,
-  Field,
+  errorText,
+  FormDialog,
+  ICON,
+  IdentInput,
+  inRange,
   Loading,
-  Modal,
+  NumberField,
+  Page,
   PageHeader,
+  Status,
+  When,
 } from "../ui";
-import { TrustedIps } from "./TrustedIps";
 
-function RuleModal({
+function RuleDialog({
   rule,
   onClose,
   onSaved,
@@ -32,15 +38,12 @@ function RuleModal({
   onSaved: () => void;
 }) {
   const { t } = useLang();
-  const [repositoryGlob, setRepositoryGlob] = useState(
-    rule?.repositoryGlob ?? "",
-  );
+  const [repositoryGlob, setRepositoryGlob] = useState(rule?.repositoryGlob ?? "");
   const [tagGlob, setTagGlob] = useState(rule?.tagGlob ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -50,50 +53,140 @@ function RuleModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(errorText(err));
       setBusy(false);
     }
   };
 
   return (
-    <Modal title={rule ? t("editRule") : t("createRule")} onClose={onClose}>
-      <form onSubmit={submit}>
-        <ErrorLine error={error} />
-        <Field label={t("repositoryGlob")} hint={t("repositoryGlobHint")}>
-          <input
-            className="field font-mono"
-            value={repositoryGlob}
-            onChange={(e) => setRepositoryGlob(e.target.value)}
-            placeholder="production/**"
-            autoFocus
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Field label={t("tagGlob")} hint={t("tagGlobHint")}>
-          <input
-            className="field font-mono"
-            value={tagGlob}
-            onChange={(e) => setTagGlob(e.target.value)}
-            placeholder="v[0-9]*"
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <button
-          className="btn btn-primary w-full"
-          disabled={busy || !repositoryGlob || !tagGlob}
-        >
-          {busy ? t("saving") : t("save")}
-        </button>
-      </form>
-    </Modal>
+    <FormDialog
+      title={rule ? t("editRule") : t("createRule")}
+      submitLabel={busy ? t("saving") : t("save")}
+      isBusy={busy}
+      isDisabled={!repositoryGlob || !tagGlob}
+      error={error}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      <IdentInput
+        label={t("repositoryGlob")}
+        description={t("repositoryGlobHint")}
+        placeholder="production/**"
+        value={repositoryGlob}
+        onChange={setRepositoryGlob}
+        hasAutoFocus
+      />
+      <IdentInput
+        label={t("tagGlob")}
+        description={t("tagGlobHint")}
+        placeholder="v[0-9]*"
+        value={tagGlob}
+        onChange={setTagGlob}
+      />
+    </FormDialog>
   );
 }
 
-function RetentionRuleModal({
+/** Tags that may not be overwritten or deleted. */
+export function Immutability() {
+  const { t } = useLang();
+  const [rules, setRules] = useState<TagImmutabilityRule[] | null>(null);
+  const [editing, setEditing] = useState<TagImmutabilityRule | null | "new">(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api
+      .listTagRules()
+      .then((r) => {
+        setRules(r.rules);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, []);
+  useEffect(load, [load]);
+
+  const remove = async (rule: TagImmutabilityRule) => {
+    try {
+      await api.deleteTagRule(rule.id);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <Page>
+      <PageHeader
+        title={t("policiesTitle")}
+        desc={t("policiesDesc")}
+        actions={
+          <Button
+            variant="primary"
+            label={t("addRule")}
+            icon={<Plus {...ICON} />}
+            onClick={() => setEditing("new")}
+          />
+        }
+      />
+      <ErrorLine error={error} />
+      {rules === null ? (
+        !error && <Loading />
+      ) : (
+        <DataTable
+          label={t("policiesTitle")}
+          rows={rules}
+          rowKey={(rule) => rule.id}
+          empty={t("rulesEmpty")}
+          columns={[
+            {
+              key: "repo",
+              header: t("repositoryGlob"),
+              cell: (rule) => <span className="ident">{rule.repositoryGlob}</span>,
+            },
+            {
+              key: "tag",
+              header: t("tagGlob"),
+              cell: (rule) => <span className="ident">{rule.tagGlob}</span>,
+            },
+            { key: "updated", header: t("updated"), cell: (rule) => <When at={rule.updatedAt} /> },
+          ]}
+          actions={(rule) => (
+            <Actions
+              target={`${rule.repositoryGlob}:${rule.tagGlob}`}
+              primary={[{ label: t("edit"), run: () => setEditing(rule) }]}
+              more={[
+                {
+                  label: t("delete"),
+                  confirm: t("deleteRuleWarn"),
+                  danger: true,
+                  run: () => remove(rule),
+                },
+              ]}
+            />
+          )}
+        />
+      )}
+      <Block title={t("globSemanticsTitle")}>
+        <div className="flex max-w-[72ch] flex-col gap-2">
+          <Text type="body" color="secondary" as="p">
+            {t("globSemantics")}
+          </Text>
+          <Text type="body" color="secondary" as="p">
+            {t("immutabilityProtection")}
+          </Text>
+        </div>
+      </Block>
+      {editing && (
+        <RuleDialog
+          rule={editing === "new" ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={load}
+        />
+      )}
+    </Page>
+  );
+}
+
+function RetentionDialog({
   rule,
   onClose,
   onSaved,
@@ -105,26 +198,23 @@ function RetentionRuleModal({
   const { t } = useLang();
   const [repository, setRepository] = useState(rule?.repository ?? "");
   const [keepCount, setKeepCount] = useState(String(rule?.keepCount ?? 10));
-  const [preserveRegex, setPreserveRegex] = useState(
-    rule?.preserveRegex ?? "^v\\d",
-  );
-  const [untaggedDays, setUntaggedDays] = useState(
-    String(rule?.untaggedDays ?? 30),
-  );
+  const [preserveRegex, setPreserveRegex] = useState(rule?.preserveRegex ?? "^v\\d");
+  const [untaggedDays, setUntaggedDays] = useState(String(rule?.untaggedDays ?? 30));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const keep = Number(keepCount);
-  const days = Number(untaggedDays);
+  const valid =
+    inRange(keepCount, 0, 10000) &&
+    inRange(untaggedDays, 0, 36500) &&
+    (Number(keepCount) > 0 || Number(untaggedDays) > 0);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     const input = {
       repository,
-      keepCount: keep,
+      keepCount: Number(keepCount),
       preserveRegex,
-      untaggedDays: days,
+      untaggedDays: Number(untaggedDays),
       enabled: false,
     };
     try {
@@ -133,389 +223,250 @@ function RetentionRuleModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(errorText(err));
       setBusy(false);
     }
   };
 
   return (
-    <Modal
+    <FormDialog
       title={rule ? t("editRetentionRule") : t("createRetentionRule")}
+      submitLabel={busy ? t("saving") : t("save")}
+      isBusy={busy}
+      isDisabled={!repository || !valid}
+      error={error}
       onClose={onClose}
+      onSubmit={submit}
     >
-      <form onSubmit={submit}>
-        <ErrorLine error={error} />
-        <Field label={t("repository")} hint={t("retentionRepositoryHint")}>
-          <input
-            className="field font-mono"
-            value={repository}
-            onChange={(e) => setRepository(e.target.value)}
-            placeholder="production/service"
-            autoFocus
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Field label={t("retentionKeepCount")} hint={t("retentionKeepCountHint")}>
-          <input
-            className="field"
-            type="number"
-            min={0}
-            max={10000}
-            value={keepCount}
-            onChange={(e) => setKeepCount(e.target.value)}
-          />
-        </Field>
-        <Field label={t("retentionPreserveRegex")} hint={t("retentionPreserveRegexHint")}>
-          <input
-            className="field font-mono"
-            value={preserveRegex}
-            onChange={(e) => setPreserveRegex(e.target.value)}
-            placeholder="^v\\d"
-          />
-        </Field>
-        <Field label={t("retentionUntaggedDays")} hint={t("retentionUntaggedDaysHint")}>
-          <input
-            className="field"
-            type="number"
-            min={0}
-            max={36500}
-            value={untaggedDays}
-            onChange={(e) => setUntaggedDays(e.target.value)}
-          />
-        </Field>
-        {rule && (
-          <Callout tone="warn" className="mb-4">
-            {t("retentionEditDisables")}
-          </Callout>
-        )}
-        <button
-          className="btn btn-primary w-full"
-          disabled={
-            busy ||
-            !repository ||
-            !Number.isInteger(keep) ||
-            !Number.isInteger(days) ||
-            (keep === 0 && days === 0)
-          }
-        >
-          {busy ? t("saving") : t("save")}
-        </button>
-      </form>
-    </Modal>
+      {rule && <Banner status="warning" title={t("retentionEditDisables")} />}
+      <IdentInput
+        label={t("repository")}
+        description={t("retentionRepositoryHint")}
+        placeholder="production/service"
+        value={repository}
+        onChange={setRepository}
+        hasAutoFocus
+      />
+      <NumberField
+        label={t("retentionKeepCount")}
+        description={t("retentionKeepCountHint")}
+        min={0}
+        max={10000}
+        value={keepCount}
+        onChange={setKeepCount}
+      />
+      <IdentInput
+        label={t("retentionPreserveRegex")}
+        description={t("retentionPreserveRegexHint")}
+        placeholder="^v\d"
+        value={preserveRegex}
+        onChange={setPreserveRegex}
+      />
+      <NumberField
+        label={t("retentionUntaggedDays")}
+        description={t("retentionUntaggedDaysHint")}
+        min={0}
+        max={36500}
+        value={untaggedDays}
+        onChange={setUntaggedDays}
+      />
+    </FormDialog>
   );
 }
 
-function RetentionPolicies() {
+/** What the last dry run or run decided, tag by tag. */
+function RetentionDecisions({ result }: { result: RetentionResult }) {
+  const { t } = useLang();
+  const candidates = result.decisions.filter((decision) => !decision.protected).length;
+  return (
+    <div role="status">
+      <Block
+        title={result.dryRun ? t("retentionPreviewResult") : t("retentionRunResult")}
+        desc={`${t("retentionCandidates")}: ${candidates}`}
+      >
+        <DataTable
+          label={t("retentionPreviewResult")}
+          rows={result.decisions.map((decision, index) => ({ decision, index }))}
+          rowKey={({ index }) => String(index)}
+          empty={t("retentionNoDecisions")}
+          columns={[
+            {
+              key: "tag",
+              header: t("tag"),
+              cell: ({ decision }) => (
+                <span className="ident break-all">{decision.tag ?? decision.digest}</span>
+              ),
+            },
+            {
+              key: "reason",
+              header: t("details"),
+              cell: ({ decision }) => (
+                <Status tone={decision.protected ? "success" : "error"}>
+                  {(decision.protected ? decision.protectionReason : decision.reason) ?? "—"}
+                </Status>
+              ),
+            },
+          ]}
+        />
+      </Block>
+    </div>
+  );
+}
+
+/** Rules that untag old pushes and remove untagged manifests. */
+export function Retention() {
   const { t } = useLang();
   const [rules, setRules] = useState<TagRetentionRule[] | null>(null);
   const [editing, setEditing] = useState<TagRetentionRule | null | "new">(null);
-  const [preview, setPreview] = useState<RetentionResult | null>(null);
+  const [result, setResult] = useState<RetentionResult | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     api
       .listTagRetentionRules()
-      .then((result) => {
-        setRules(result.rules);
-        setError(null);
-      })
-      .catch((err) => setError(err instanceof ApiError ? err.message : String(err)));
-  }, []);
-  useEffect(load, [load]);
-
-  const updateEnabled = async (rule: TagRetentionRule, enabled: boolean) => {
-    setBusy(rule.id);
-    setError(null);
-    try {
-      await api.updateTagRetentionRule(rule.id, {
-        repository: rule.repository,
-        keepCount: rule.keepCount,
-        preserveRegex: rule.preserveRegex,
-        untaggedDays: rule.untaggedDays,
-        enabled,
-      });
-      load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const dryRun = async (rule: TagRetentionRule) => {
-    setBusy(rule.id);
-    setError(null);
-    try {
-      setPreview(await api.previewTagRetentionRule(rule.id));
-      load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const run = async (rule: TagRetentionRule) => {
-    setBusy(rule.id);
-    setError(null);
-    try {
-      setPreview(await api.runTagRetentionRule(rule.id));
-      load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async (rule: TagRetentionRule) => {
-    try {
-      await api.deleteTagRetentionRule(rule.id);
-      if (preview?.ruleId === rule.id) setPreview(null);
-      load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    }
-  };
-
-  return (
-    <section className="mt-10 border-t border-line pt-8" aria-labelledby="retention-title">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <h2 id="retention-title" className="section-title">
-            {t("retentionTitle")}
-          </h2>
-          <p className="page-desc max-w-[72ch]">{t("retentionDesc")}</p>
-        </div>
-        <button type="button" className="btn shrink-0" onClick={() => setEditing("new")}>
-          <Icon name="plus" />
-          {t("addRetentionRule")}
-        </button>
-      </div>
-      <Callout tone="info" className="mb-5">
-        {t("retentionSafety")}
-      </Callout>
-      <ErrorLine error={error} />
-      {rules === null ? (
-        <Loading />
-      ) : rules.length === 0 ? (
-        <EmptyState>{t("retentionEmpty")}</EmptyState>
-      ) : (
-        <div className="panel overflow-x-auto">
-          <table className="data-table min-w-[920px]">
-            <thead>
-              <tr>
-                <th>{t("repository")}</th>
-                <th>{t("retentionKeepCount")}</th>
-                <th>{t("retentionPreserveRegex")}</th>
-                <th>{t("retentionUntaggedDays")}</th>
-                <th>{t("status")}</th>
-                <th className="text-right">{t("ops")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((rule) => (
-                <tr key={rule.id}>
-                  <td>
-                    <span className="ident">{rule.repository}</span>
-                  </td>
-                  <td className="tabular">{rule.keepCount || "—"}</td>
-                  <td>
-                    <code className="font-mono text-[12.5px]">{rule.preserveRegex || "—"}</code>
-                  </td>
-                  <td className="tabular">{rule.untaggedDays || "—"}</td>
-                  <td>
-                    <span className={`badge ${rule.enabled ? "badge-ok" : ""}`}>
-                      {rule.enabled ? t("active") : t("disabled")}
-                    </span>
-                  </td>
-                  <td className="cell-actions">
-                    <div className="inline-flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busy === rule.id}
-                        onClick={() => dryRun(rule)}
-                      >
-                        {t("retentionPreview")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={busy === rule.id || (!rule.previewedAt && !rule.enabled)}
-                        onClick={() => updateEnabled(rule, !rule.enabled)}
-                      >
-                        {rule.enabled ? t("retentionDisable") : t("retentionEnable")}
-                      </button>
-                      {rule.previewedAt && (
-                        <Confirm
-                          action={t("retentionRun")}
-                          message={t("retentionRunWarn")}
-                          target={rule.repository}
-                          danger
-                          small
-                          onConfirm={() => run(rule)}
-                        />
-                      )}
-                      <button type="button" className="btn btn-sm" onClick={() => setEditing(rule)}>
-                        {t("edit")}
-                      </button>
-                      <Confirm
-                        action={t("delete")}
-                        message={t("deleteRuleWarn")}
-                        target={rule.repository}
-                        danger
-                        small
-                        onConfirm={() => remove(rule)}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {preview && (
-        <div className="panel mt-5" role="status">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-            <h3 className="section-title">
-              {preview.dryRun ? t("retentionPreviewResult") : t("retentionRunResult")}
-            </h3>
-            <p className="text-[13px] text-muted">
-              {t("retentionCandidates")}{" "}
-              <strong className="tabular text-ink">
-                {preview.decisions.filter((decision) => !decision.protected).length}
-              </strong>
-            </p>
-          </div>
-          <ul className="max-h-72 overflow-auto">
-            {preview.decisions.map((decision, index) => (
-              <li
-                key={`${decision.action}-${decision.tag ?? decision.digest}-${index}`}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-4 py-2 text-xs last:border-b-0"
-              >
-                <span className={`badge ${decision.protected ? "badge-ok" : "badge-danger"}`}>
-                  {decision.protected ? decision.protectionReason : decision.reason}
-                </span>
-                <code className="ident min-w-0 truncate">{decision.tag ?? decision.digest}</code>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {editing && (
-        <RetentionRuleModal
-          rule={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
-          onSaved={load}
-        />
-      )}
-    </section>
-  );
-}
-
-export function Policies({ role }: { role: Role }) {
-  const { t } = useLang();
-  const [rules, setRules] = useState<TagImmutabilityRule[] | null>(null);
-  const [editing, setEditing] = useState<TagImmutabilityRule | null | "new">(
-    null,
-  );
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    api
-      .listTagRules()
       .then((r) => {
         setRules(r.rules);
         setError(null);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+      .catch((err) => setError(errorText(err)));
   }, []);
   useEffect(load, [load]);
 
-  const remove = async (rule: TagImmutabilityRule) => {
+  const attempt = async (rule: TagRetentionRule, work: () => Promise<unknown>) => {
+    setBusy(rule.id);
+    setError(null);
     try {
-      await api.deleteTagRule(rule.id);
+      await work();
       load();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
     }
   };
 
   return (
-    <div>
+    <Page>
       <PageHeader
-        title={t("policiesTitle")}
-        desc={t("policiesDesc")}
+        title={t("retentionTitle")}
+        desc={t("retentionDesc")}
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setEditing("new")}>
-            <Icon name="plus" />
-            {t("addRule")}
-          </button>
+          <Button
+            variant="primary"
+            label={t("addRetentionRule")}
+            icon={<Plus {...ICON} />}
+            onClick={() => setEditing("new")}
+          />
         }
       />
-      <Callout tone="info" title={t("globSemanticsTitle")} className="mb-5">
-        <p>{t("globSemantics")}</p>
-        <p className="mt-1.5 font-semibold">{t("immutabilityProtection")}</p>
-      </Callout>
+      <Banner status="info" title={t("retentionSafety")} />
       <ErrorLine error={error} />
       {rules === null ? (
-        <Loading />
-      ) : rules.length === 0 ? (
-        <EmptyState>{t("rulesEmpty")}</EmptyState>
+        !error && <Loading />
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="data-table min-w-[680px]">
-            <thead>
-              <tr>
-                <th>{t("repositoryGlob")}</th>
-                <th>{t("tagGlob")}</th>
-                <th>{t("updated")}</th>
-                <th className="text-right">{t("ops")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((rule) => (
-                <tr key={rule.id}>
-                  <td>
-                    <code className="ident">{rule.repositoryGlob}</code>
-                  </td>
-                  <td>
-                    <code className="ident">{rule.tagGlob}</code>
-                  </td>
-                  <td className="cell-nowrap text-muted">{formatWhen(rule.updatedAt)}</td>
-                  <td className="cell-actions">
-                    <div className="inline-flex justify-end gap-1.5">
-                      <button type="button" className="btn btn-sm" onClick={() => setEditing(rule)}>
-                        {t("edit")}
-                      </button>
-                      <Confirm
-                        action={t("delete")}
-                        message={t("deleteRuleWarn")}
-                        target={`${rule.repositoryGlob}:${rule.tagGlob}`}
-                        danger
-                        small
-                        onConfirm={() => remove(rule)}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label={t("retentionTitle")}
+          rows={rules}
+          rowKey={(rule) => rule.id}
+          empty={t("retentionEmpty")}
+          columns={[
+            {
+              key: "repo",
+              header: t("repository"),
+              cell: (rule) => <span className="ident">{rule.repository}</span>,
+            },
+            {
+              key: "keep",
+              header: t("retentionKeepCount"),
+              cell: (rule) => rule.keepCount || "—",
+            },
+            {
+              key: "regex",
+              header: t("retentionPreserveRegex"),
+              cell: (rule) => <span className="ident">{rule.preserveRegex || "—"}</span>,
+            },
+            {
+              key: "days",
+              header: t("retentionUntaggedDays"),
+              cell: (rule) => rule.untaggedDays || "—",
+            },
+            {
+              key: "status",
+              header: t("status"),
+              cell: (rule) => (
+                <Status tone={rule.enabled ? "success" : "neutral"}>
+                  {rule.enabled ? t("active") : t("disabled")}
+                </Status>
+              ),
+            },
+          ]}
+          actions={(rule) => (
+            <Actions
+              target={rule.repository}
+              primary={[
+                {
+                  label: t("retentionPreview"),
+                  isDisabled: busy === rule.id,
+                  run: () =>
+                    attempt(rule, async () =>
+                      setResult(await api.previewTagRetentionRule(rule.id)),
+                    ),
+                },
+                {
+                  label: rule.enabled ? t("retentionDisable") : t("retentionEnable"),
+                  // a rule can be enabled only after its dry run
+                  isDisabled: busy === rule.id || (!rule.previewedAt && !rule.enabled),
+                  run: () =>
+                    attempt(rule, () =>
+                      api.updateTagRetentionRule(rule.id, {
+                        repository: rule.repository,
+                        keepCount: rule.keepCount,
+                        preserveRegex: rule.preserveRegex,
+                        untaggedDays: rule.untaggedDays,
+                        enabled: !rule.enabled,
+                      }),
+                    ),
+                },
+              ]}
+              more={[
+                { label: t("edit"), run: () => setEditing(rule) },
+                ...(rule.previewedAt
+                  ? [
+                      {
+                        label: t("retentionRun"),
+                        confirm: t("retentionRunWarn"),
+                        danger: true,
+                        isDisabled: busy === rule.id,
+                        run: () =>
+                          attempt(rule, async () =>
+                            setResult(await api.runTagRetentionRule(rule.id)),
+                          ),
+                      },
+                    ]
+                  : []),
+                {
+                  label: t("delete"),
+                  confirm: t("deleteRetentionWarn"),
+                  danger: true,
+                  run: () =>
+                    attempt(rule, async () => {
+                      await api.deleteTagRetentionRule(rule.id);
+                      setResult((old) => (old?.ruleId === rule.id ? null : old));
+                    }),
+                },
+              ]}
+            />
+          )}
+        />
       )}
+      {result && <RetentionDecisions result={result} />}
       {editing && (
-        <RuleModal
+        <RetentionDialog
           rule={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
           onSaved={load}
         />
       )}
-      {role === "admin" && <RetentionPolicies />}
-      {role === "admin" && <TrustedIps />}
-    </div>
+    </Page>
   );
 }

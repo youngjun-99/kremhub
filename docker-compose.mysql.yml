@@ -1,15 +1,15 @@
-# dotgan with MySQL as the console database instead of PostgreSQL.
+# kremhub with MySQL as the console database instead of PostgreSQL.
 #
 #   ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml up --build -d
 #
 # Needs MySQL 8.0.19 or later; 8.4 LTS is what this file runs. The console
-# creates its tables on first start. Give dotgan a database of its own:
-# dotgan-backup dumps every table in it and refuses views or triggers.
+# creates its tables on first start. Give kremhub a database of its own:
+# kremhub-backup dumps every table in it and refuses views or triggers.
 services:
   registry:
     build: .
-    image: dotgan:local
-    container_name: dotgan
+    image: kremhub:local
+    container_name: kremhub
     restart: unless-stopped
     ports:
       - "5000:5000"   # registry API (docker login/push/pull)
@@ -17,10 +17,10 @@ services:
     environment:
       # mysql:// selects MySQL. Driver options go in the query string,
       # e.g. ?tls=true for a server that requires TLS.
-      DOTGAN_DATABASE_URL: mysql://dotgan:${MYSQL_PASSWORD:-dotgan}@mysql:3306/dotgan
+      KREMHUB_DATABASE_URL: mysql://kremhub:${MYSQL_PASSWORD:-kremhub}@mysql:3306/kremhub
       # 최초 기동 시 콘솔 관리자 계정. 이후에는 무시된다.
-      DOTGAN_ADMIN_USER: ${ADMIN_USER:-admin}
-      DOTGAN_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      KREMHUB_ADMIN_USER: ${ADMIN_USER:-admin}
+      KREMHUB_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - registry-data:/var/lib/registry
     depends_on:
@@ -29,13 +29,13 @@ services:
 
   mysql:
     image: mysql:8.4
-    container_name: dotgan-db
+    container_name: kremhub-db
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: dotgan
-      MYSQL_USER: dotgan
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-dotgan}
-      # dotgan only needs its own user. The root password is random and
+      MYSQL_DATABASE: kremhub
+      MYSQL_USER: kremhub
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-kremhub}
+      # kremhub only needs its own user. The root password is random and
       # printed once to this container's log.
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes:
@@ -43,7 +43,7 @@ services:
     healthcheck:
       # 127.0.0.1 skips the socket-only server the image runs while it
       # initializes, so this passes only once the real server is up.
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u dotgan -p\"$$MYSQL_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u kremhub -p\"$$MYSQL_PASSWORD\" --silent"]
       interval: 5s
       timeout: 3s
       retries: 30

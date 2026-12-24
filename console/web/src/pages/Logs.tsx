@@ -1,30 +1,39 @@
+import { Selector } from "@astryxdesign/core/Selector";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, formatDate, formatWhen, type LogEntry } from "../api";
+import { api, type LogEntry } from "../api";
 import { useLang, type MsgKey } from "../i18n";
-import { Icon } from "../icons";
 import { navigate, useSearch } from "../route";
-import { EmptyState, ErrorLine, Loading, PageHeader } from "../ui";
+import {
+  Button,
+  DataTable,
+  DateTimeField,
+  ErrorLine,
+  errorText,
+  ICON,
+  IdentInput,
+  Loading,
+  Muted,
+  Page,
+  PageHeader,
+  Status,
+  When,
+} from "../ui";
 
-const OUTCOMES: Array<{ value: string; label: MsgKey; badge: string }> = [
-  { value: "success", label: "outcomeSuccess", badge: "badge-ok" },
-  { value: "failure", label: "outcomeFailure", badge: "badge-danger" },
-  { value: "denied", label: "outcomeDenied", badge: "badge-warn" },
+const OUTCOMES: Array<{ value: string; label: MsgKey; tone: "neutral" | "error" | "warning" }> = [
+  { value: "success", label: "outcomeSuccess", tone: "neutral" },
+  { value: "failure", label: "outcomeFailure", tone: "error" },
+  { value: "denied", label: "outcomeDenied", tone: "warning" },
 ];
 
-function actionBadge(action: string): string {
-  if (action === "push") return "badge-accent";
-  if (action.includes("delete") || action.endsWith("_revoke")) return "badge-danger";
-  return "";
-}
-
-/** Success is the normal case and stays quiet; only failures and denials get a badge. */
+/** Success is the normal case and stays quiet; only failures and denials get a dot. */
 function Outcome({ value }: { value: string }) {
   const { t } = useLang();
-  if (!value) return <>{"—"}</>;
+  if (!value) return <Muted>—</Muted>;
   const outcome = OUTCOMES.find((o) => o.value === value);
-  const label = outcome ? t(outcome.label) : value;
-  if (value === "success") return <span className="text-muted">{label}</span>;
-  return <span className={`badge ${outcome?.badge ?? ""}`}>{label}</span>;
+  if (!outcome) return <Muted>{value}</Muted>;
+  if (value === "success") return <Muted>{t(outcome.label)}</Muted>;
+  return <Status tone={outcome.tone}>{t(outcome.label)}</Status>;
 }
 
 interface Filters {
@@ -84,192 +93,112 @@ export function Logs() {
           setCursor(r.nextCursor);
           setError(null);
         })
-        .catch((e) => setError(e instanceof ApiError ? e.message : String(e)))
+        .catch((e) => setError(errorText(e)))
         .finally(() => setLoadingMore(false));
     },
     [applied],
   );
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
 
-  const set = (key: keyof Filters) => (e: { target: { value: string } }) =>
-    setDraft((d) => ({ ...d, [key]: e.target.value }));
+  const set = (key: keyof Filters) => (value: string) => setDraft((d) => ({ ...d, [key]: value }));
   const dirty = JSON.stringify(draft) !== JSON.stringify(applied);
   const filtered = JSON.stringify(applied) !== JSON.stringify(EMPTY);
 
   return (
-    <div>
+    <Page>
       <PageHeader
         title={t("logsTitle")}
         desc={t("logsDesc")}
         actions={
-          <button type="button" className="btn" onClick={() => load()}>
-            <Icon name="refresh" />
-            {t("refresh")}
-          </button>
+          <Button label={t("refresh")} icon={<RefreshCw {...ICON} />} onClick={() => load()} />
         }
       />
-
       <ErrorLine error={error} />
-
       <form
-        className="panel mb-4 p-4"
+        className="panel flex flex-col gap-4 p-5"
         aria-label={t("filter")}
-        onSubmit={(e) => {
-          e.preventDefault();
+        onSubmit={(event) => {
+          event.preventDefault();
           navigate(toPath(draft));
         }}
       >
-        <div className="grid gap-x-3 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("colActor")}</span>
-            <input className="field" value={draft.actor} onChange={set("actor")} autoComplete="off" spellCheck={false} placeholder="github-action" />
-          </label>
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("colAction")}</span>
-            <input className="field" value={draft.action} onChange={set("action")} autoComplete="off" spellCheck={false} placeholder="push" />
-          </label>
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("repository")}</span>
-            <input className="field" value={draft.repository} onChange={set("repository")} autoComplete="off" spellCheck={false} placeholder="org/image" />
-          </label>
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("colOutcome")}</span>
-            <select className="field" value={draft.outcome} onChange={set("outcome")}>
-              <option value="">{t("allOutcomes")}</option>
-              {OUTCOMES.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {t(o.label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("from")}</span>
-            <input className="field" type="datetime-local" value={draft.from} onChange={set("from")} />
-          </label>
-          <label className="block">
-            <span className="microlabel mb-1 block">{t("to")}</span>
-            <input className="field" type="datetime-local" value={draft.to} onChange={set("to")} />
-          </label>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <IdentInput label={t("colActor")} placeholder="github-action" value={draft.actor} onChange={set("actor")} />
+          <IdentInput label={t("colAction")} placeholder="push" value={draft.action} onChange={set("action")} />
+          <IdentInput label={t("repository")} placeholder="org/image" value={draft.repository} onChange={set("repository")} />
+          <Selector
+            label={t("colOutcome")}
+            value={draft.outcome || "all"}
+            onChange={(value) => set("outcome")(value === "all" ? "" : value)}
+            options={[
+              { value: "all", label: t("allOutcomes") },
+              ...OUTCOMES.map((o) => ({ value: o.value, label: t(o.label) })),
+            ]}
+          />
         </div>
-        <div className="mt-4 flex justify-end gap-2">
-          {(filtered || dirty) && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setDraft(EMPTY);
-                navigate("/logs");
-              }}
-            >
-              {t("resetFilters")}
-            </button>
-          )}
-          <button className="btn btn-primary" disabled={!dirty}>
-            {t("applyFilters")}
-          </button>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <DateTimeField label={t("from")} value={draft.from} onChange={set("from")} />
+            <DateTimeField label={t("to")} value={draft.to} onChange={set("to")} />
+          </div>
+          <div className="flex justify-end gap-2">
+            {(filtered || dirty) && (
+              <Button
+                variant="ghost"
+                label={t("resetFilters")}
+                onClick={() => {
+                  setDraft(EMPTY);
+                  navigate("/logs");
+                }}
+              />
+            )}
+            <Button type="submit" variant="primary" label={t("applyFilters")} isDisabled={!dirty} />
+          </div>
         </div>
       </form>
-
       {logs === null ? (
-        <Loading rows={6} />
-      ) : logs.length === 0 ? (
-        <EmptyState>{t("logsEmpty")}</EmptyState>
+        !error && <Loading rows={6} />
       ) : (
-        <>
-        <ul className="panel divide-y divide-line-soft md:hidden">
-          {logs.map((l) => {
-            const target = [l.targetRepository, l.detail].filter(Boolean).join(":");
-            return (
-              <li key={l.id} className="px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={`badge font-mono font-medium ${actionBadge(l.action)}`}>
-                      {l.action}
-                    </span>
-                    {l.actor && <span className="ident truncate text-[13px]">{l.actor}</span>}
-                  </span>
-                  <time
-                    className="shrink-0 text-xs text-muted"
-                    dateTime={l.createdAt}
-                    title={formatDate(l.createdAt)}
-                  >
-                    {formatWhen(l.createdAt)}
-                  </time>
-                </div>
-                {target && (
-                  <p className="mt-1.5 truncate font-mono text-[12.5px] text-muted" title={target}>
-                    {target}
-                  </p>
-                )}
-                <p className="mt-1 flex items-center gap-2 text-xs">
-                  <Outcome value={l.outcome} />
-                  {l.ip && <span className="font-mono text-muted">{l.ip}</span>}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="panel hidden overflow-x-auto md:block">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("colTime")}</th>
-                <th>{t("colActor")}</th>
-                <th>{t("colAction")}</th>
-                <th>{t("colImage")}</th>
-                <th>{t("colOutcome")}</th>
-                <th>{t("colIp")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => {
-                const target = [l.targetRepository, l.detail].filter(Boolean).join(":");
-                return (
-                  <tr key={l.id}>
-                    <td className="cell-nowrap text-muted">
-                      <time dateTime={l.createdAt} title={formatDate(l.createdAt)}>
-                        {formatWhen(l.createdAt)}
-                      </time>
-                    </td>
-                    <td className="cell-nowrap">
-                      {l.actor ? <span className="ident">{l.actor}</span> : "—"}
-                    </td>
-                    <td className="cell-nowrap">
-                      <span className={`badge font-mono font-medium ${actionBadge(l.action)}`}>
-                        {l.action}
-                      </span>
-                    </td>
-                    <td
-                      className="max-w-[26rem] truncate font-mono text-[12.5px] text-muted"
-                      title={target || undefined}
-                    >
-                      {target || "—"}
-                    </td>
-                    <td className="cell-nowrap">
-                      <Outcome value={l.outcome} />
-                    </td>
-                    <td className="cell-nowrap font-mono text-[12.5px] text-muted">{l.ip || "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        </>
+        <DataTable
+          label={t("logsTitle")}
+          rows={logs}
+          rowKey={(log) => log.id}
+          empty={t("logsEmpty")}
+          columns={[
+            {
+              key: "action",
+              header: t("colAction"),
+              cell: (log) => <span className="ident whitespace-nowrap">{log.action}</span>,
+            },
+            {
+              key: "target",
+              header: t("colImage"),
+              cell: (log) => (
+                <span className="ident text-secondary">
+                  {[log.targetRepository, log.detail].filter(Boolean).join(":") || "—"}
+                </span>
+              ),
+            },
+            {
+              key: "actor",
+              header: t("colActor"),
+              cell: (log) => <span className="ident">{log.actor || "—"}</span>,
+            },
+            { key: "outcome", header: t("colOutcome"), cell: (log) => <Outcome value={log.outcome} /> },
+            {
+              key: "ip",
+              header: t("colIp"),
+              cell: (log) => <span className="ident text-secondary">{log.ip || "—"}</span>,
+            },
+            { key: "time", header: t("colTime"), cell: (log) => <When at={log.createdAt} /> },
+          ]}
+        />
       )}
       {cursor && (
-        <div className="mt-4 flex justify-center">
-          <button
-            type="button"
-            className="btn"
-            disabled={loadingMore}
-            onClick={() => load(cursor, true)}
-          >
-            {loadingMore ? t("loading") : t("loadMore")}
-          </button>
+        <div className="flex justify-center">
+          <Button label={t("loadMore")} isLoading={loadingMore} onClick={() => load(cursor, true)} />
         </div>
       )}
-    </div>
+    </Page>
   );
 }

@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, type Settings as SettingsData, type User } from "../api";
-import { useLang, type MsgKey } from "../i18n";
-import { linkClick } from "../route";
-import { ErrorLine, Field, Loading, Notice, PageHeader } from "../ui";
-import { Robots } from "./Robots";
+import { api, type Settings as SettingsData } from "../api";
+import { useLang } from "../i18n";
+import {
+  Block,
+  Button,
+  ErrorLine,
+  errorText,
+  inRange,
+  Loading,
+  Notice,
+  NumberField,
+  Page,
+  PageHeader,
+} from "../ui";
 import { Sessions } from "./Sessions";
-import { Users } from "./Users";
 
 /** One numeric setting backed by PUT /api/settings. */
 function NumberSetting({
@@ -28,47 +36,52 @@ function NumberSetting({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
-
   useEffect(() => setRaw(String(value)), [value]);
+  const valid = inRange(raw, min, max);
+  const dirty = Number(raw) !== value;
 
-  const parsed = parseInt(raw, 10);
-  const valid = !Number.isNaN(parsed) && parsed >= min && parsed <= max;
-  const dirty = parsed !== value;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setBusy(true);
     setError(null);
     setDone(false);
     try {
-      await onSave(parsed);
+      await onSave(Number(raw));
       setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <form onSubmit={submit} className="panel max-w-md p-5">
+    <form
+      className="flex flex-col gap-4 p-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && dirty && !busy) void submit();
+      }}
+    >
       <ErrorLine error={error} />
       {done && !dirty && <Notice>{t("accountUpdatedOk")}</Notice>}
-      <Field label={label} hint={`${hint} (${min}–${max})`}>
-        <input
-          className="field max-w-40"
-          type="number"
-          inputMode="numeric"
+      <div className="flex max-w-[640px] flex-col gap-4">
+        <NumberField
+          label={label}
+          description={`${hint} (${min}–${max})`}
           min={min}
           max={max}
           value={raw}
-          onChange={(e) => setRaw(e.target.value)}
-          aria-invalid={!valid}
+          onChange={setRaw}
         />
-      </Field>
-      <button className="btn btn-primary mt-1" disabled={busy || !valid || !dirty}>
-        {busy ? t("saving") : t("save")}
-      </button>
+        <div>
+          <Button
+            type="submit"
+            label={busy ? t("saving") : t("save")}
+            isLoading={busy}
+            isDisabled={!valid || !dirty}
+          />
+        </div>
+      </div>
     </form>
   );
 }
@@ -78,124 +91,105 @@ function CleanupNow() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-
   return (
-    <div className="panel max-w-md p-5">
+    <Block
+      title={t("cleanupNow")}
+      desc={t("cleanupHint")}
+      actions={
+        <Button
+          label={busy ? t("starting") : t("cleanupNow")}
+          isLoading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            setResult(null);
+            try {
+              setResult((await api.cleanupNow()).deleted);
+            } catch (e) {
+              setError(errorText(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      }
+    >
       <ErrorLine error={error} />
-      {result !== null && (
-        <Notice>
-          {t("cleanupDone")} <strong className="tabular">{result}</strong>
-        </Notice>
-      )}
-      <button
-        className="btn"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          setResult(null);
-          try {
-            const r = await api.cleanupNow();
-            setResult(r.deleted);
-          } catch (e) {
-            setError(e instanceof ApiError ? e.message : String(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? t("starting") : t("cleanupNow")}
-      </button>
-    </div>
+      {result !== null && <Notice>{`${t("cleanupDone")} ${result}`}</Notice>}
+    </Block>
   );
 }
 
-const SUBTABS: { id: string; labelKey: MsgKey }[] = [
-  { id: "users", labelKey: "subUsers" },
-  { id: "robots", labelKey: "subRobots" },
-  { id: "session", labelKey: "subSession" },
-  { id: "maintenance", labelKey: "subMaintenance" },
-];
-
-export function Settings({ me, sub: requested }: { me: User; sub?: string }) {
-  const { t } = useLang();
-  const sub = SUBTABS.some((s) => s.id === requested) ? requested! : SUBTABS[0].id;
+function useSettings() {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [error, setError] = useState<string | null>(null);
-
   useEffect(() => {
     api
       .getSettings()
       .then(setSettings)
-      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+      .catch((e) => setError(errorText(e)));
   }, []);
+  const save = async (change: Parameters<typeof api.updateSettings>[0]) =>
+    setSettings(await api.updateSettings(change));
+  return { settings, error, save };
+}
 
+export function SessionSettings() {
+  const { t } = useLang();
+  const { settings, error, save } = useSettings();
   return (
-    <div>
-      <PageHeader title={t("settingsTitle")} desc={t("settingsDesc")} />
-
-      <nav className="subnav mb-7" aria-label={t("settingsTitle")}>
-        {SUBTABS.map(({ id, labelKey }) => (
-          <a
-            key={id}
-            href={`/settings/${id}`}
-            onClick={linkClick(`/settings/${id}`)}
-            className="subtab"
-            aria-current={sub === id ? "page" : undefined}
-          >
-            {t(labelKey)}
-          </a>
-        ))}
-      </nav>
-
+    <Page>
+      <PageHeader title={t("sessionsTitle")} desc={t("sessionsDesc")} />
       <ErrorLine error={error} />
-
-      {sub === "users" && <Users me={me} />}
-
-      {sub === "robots" && <Robots />}
-
-      {sub === "session" && (
-        <div className="space-y-6">
-          {settings === null ? (
-            <Loading />
-          ) : (
-            <NumberSetting
-              label={t("sessionTtl")}
-              hint={t("sessionTtlHint")}
-              value={settings.sessionIdleMinutes}
-              min={settings.minIdleMinutes}
-              max={settings.maxIdleMinutes}
-              onSave={async (v) => setSettings(await api.updateSettings({ sessionIdleMinutes: v }))}
-            />
-          )}
-          <Sessions />
+      <Sessions />
+      {settings === null ? (
+        !error && <Loading />
+      ) : (
+        <div className="panel">
+          <NumberSetting
+            label={t("sessionTtl")}
+            hint={t("sessionTtlHint")}
+            value={settings.sessionIdleMinutes}
+            min={settings.minIdleMinutes}
+            max={settings.maxIdleMinutes}
+            onSave={(v) => save({ sessionIdleMinutes: v })}
+          />
         </div>
       )}
+    </Page>
+  );
+}
 
-      {sub === "maintenance" &&
-        (settings === null ? (
-          <Loading />
-        ) : (
-          <div className="space-y-6">
-            <NumberSetting
-              label={t("repoMaxImages")}
-              hint={t("repoMaxImagesHint")}
-              value={settings.repoMaxImages}
-              min={0}
-              max={settings.maxRepoImages}
-              onSave={async (v) => setSettings(await api.updateSettings({ repoMaxImages: v }))}
-            />
-            <NumberSetting
-              label={t("logRetention")}
-              hint={t("logRetentionHint")}
-              value={settings.logRetentionDays}
-              min={settings.minRetentionDays}
-              max={settings.maxRetentionDays}
-              onSave={async (v) => setSettings(await api.updateSettings({ logRetentionDays: v }))}
-            />
-            <CleanupNow />
-          </div>
-        ))}
-    </div>
+export function Maintenance() {
+  const { t } = useLang();
+  const { settings, error, save } = useSettings();
+  return (
+    <Page>
+      <PageHeader title={t("subMaintenance")} desc={t("maintenanceDesc")} />
+      <ErrorLine error={error} />
+      {settings === null ? (
+        !error && <Loading />
+      ) : (
+        <div className="panel divide-y divide-border">
+          <NumberSetting
+            label={t("repoMaxImages")}
+            hint={t("repoMaxImagesHint")}
+            value={settings.repoMaxImages}
+            min={0}
+            max={settings.maxRepoImages}
+            onSave={(v) => save({ repoMaxImages: v })}
+          />
+          <NumberSetting
+            label={t("logRetention")}
+            hint={t("logRetentionHint")}
+            value={settings.logRetentionDays}
+            min={settings.minRetentionDays}
+            max={settings.maxRetentionDays}
+            onSave={(v) => save({ logRetentionDays: v })}
+          />
+        </div>
+      )}
+      <CleanupNow />
+    </Page>
   );
 }

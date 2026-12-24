@@ -1,4 +1,4 @@
-// Package quota registers Dotgan's repository middleware for pre-commit
+// Package quota registers Kremhub's repository middleware for pre-commit
 // repository quota enforcement.
 package quota
 
@@ -15,11 +15,18 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
-const MiddlewareName = "dotgan-quota"
+const (
+	MiddlewareName = "kremhub-quota"
+	// LegacyMiddlewareName is what configs written before the project was
+	// renamed may still list.
+	LegacyMiddlewareName = "dotgan-quota"
+)
 
 func init() {
-	if err := repositorymiddleware.Register(MiddlewareName, newRepositoryMiddleware); err != nil {
-		panic(err)
+	for _, name := range []string{MiddlewareName, LegacyMiddlewareName} {
+		if err := repositorymiddleware.Register(name, newRepositoryMiddleware); err != nil {
+			panic(err)
+		}
 	}
 }
 

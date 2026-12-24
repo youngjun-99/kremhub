@@ -1,4 +1,4 @@
-// Typed client for the dotgan console REST API.
+// Typed client for the kremhub console REST API.
 
 export class ApiError extends Error {
   constructor(

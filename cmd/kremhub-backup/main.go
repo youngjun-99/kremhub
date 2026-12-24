@@ -1,6 +1,6 @@
-// dotgan-backup creates and verifies consistent filesystem registry backups.
+// kremhub-backup creates and verifies consistent filesystem registry backups.
 // Run backup and restore while registry writes are stopped. PostgreSQL and
-// MySQL credentials are inherited only through DOTGAN_DATABASE_URL.
+// MySQL credentials are inherited only through KREMHUB_DATABASE_URL.
 package main
 
 import (
@@ -26,6 +26,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 )
 
 type fileRecord struct {
@@ -42,7 +43,7 @@ type backupManifest struct {
 
 func main() {
 	if len(os.Args) < 2 {
-		fatal("usage: dotgan-backup <backup|verify|restore> [flags]")
+		fatal("usage: kremhub-backup <backup|verify|restore> [flags]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -104,13 +105,13 @@ func backup(args []string) error {
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(parent, ".dotgan-backup-")
+	tmp, err := os.MkdirTemp(parent, ".kremhub-backup-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
 	excludes := map[string]bool{}
-	if os.Getenv("DOTGAN_DATABASE_URL") == "" && *sqlitePath != "" {
+	if legacyenv.Getenv("KREMHUB_DATABASE_URL") == "" && *sqlitePath != "" {
 		for _, path := range []string{*sqlitePath, *sqlitePath + "-wal", *sqlitePath + "-shm"} {
 			absolute, err := filepath.Abs(path)
 			if err != nil {
@@ -123,7 +124,7 @@ func backup(args []string) error {
 		return fmt.Errorf("copy registry blobs: %w", err)
 	}
 	database := "sqlite"
-	if databaseURL := os.Getenv("DOTGAN_DATABASE_URL"); databaseURL != "" && store.DialectForURL(databaseURL) == store.MySQL {
+	if databaseURL := legacyenv.Getenv("KREMHUB_DATABASE_URL"); databaseURL != "" && store.DialectForURL(databaseURL) == store.MySQL {
 		database = "mysql"
 		if err := dumpMySQL(context.Background(), databaseURL, filepath.Join(tmp, mysqlDumpFile)); err != nil {
 			return fmt.Errorf("MySQL dump failed: %w", err)
@@ -141,7 +142,7 @@ func backup(args []string) error {
 		}
 	} else {
 		if *sqlitePath == "" {
-			return errors.New("--sqlite is required when DOTGAN_DATABASE_URL is unset")
+			return errors.New("--sqlite is required when KREMHUB_DATABASE_URL is unset")
 		}
 		info, err := os.Stat(*sqlitePath)
 		if err != nil {
@@ -259,11 +260,11 @@ func restore(args []string) error {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return err
 	}
-	if manifest.Database == "postgres" && os.Getenv("DOTGAN_DATABASE_URL") == "" {
-		return errors.New("DOTGAN_DATABASE_URL is required for PostgreSQL restore")
+	if manifest.Database == "postgres" && legacyenv.Getenv("KREMHUB_DATABASE_URL") == "" {
+		return errors.New("KREMHUB_DATABASE_URL is required for PostgreSQL restore")
 	}
-	if manifest.Database == "mysql" && store.DialectForURL(os.Getenv("DOTGAN_DATABASE_URL")) != store.MySQL {
-		return errors.New("DOTGAN_DATABASE_URL must be a mysql:// URL for MySQL restore")
+	if manifest.Database == "mysql" && store.DialectForURL(legacyenv.Getenv("KREMHUB_DATABASE_URL")) != store.MySQL {
+		return errors.New("KREMHUB_DATABASE_URL must be a mysql:// URL for MySQL restore")
 	}
 	if manifest.Database == "sqlite" && *sqlitePath == "" {
 		return errors.New("--sqlite is required for SQLite restore")
@@ -271,14 +272,14 @@ func restore(args []string) error {
 	var postgresEnv []string
 	var postgresDatabase string
 	if manifest.Database == "postgres" {
-		postgresEnv, postgresDatabase, err = postgresCommandConfig(os.Getenv("DOTGAN_DATABASE_URL"))
+		postgresEnv, postgresDatabase, err = postgresCommandConfig(legacyenv.Getenv("KREMHUB_DATABASE_URL"))
 		if err != nil {
 			return err
 		}
 	}
 	var mysqlTarget *mysqlRestore
 	if manifest.Database == "mysql" {
-		mysqlTarget, err = prepareMySQLRestore(context.Background(), os.Getenv("DOTGAN_DATABASE_URL"), filepath.Join(*dir, mysqlDumpFile))
+		mysqlTarget, err = prepareMySQLRestore(context.Background(), legacyenv.Getenv("KREMHUB_DATABASE_URL"), filepath.Join(*dir, mysqlDumpFile))
 		if err != nil {
 			return fmt.Errorf("MySQL restore: %w", err)
 		}
@@ -286,7 +287,7 @@ func restore(args []string) error {
 	}
 	dbTmp := ""
 	if manifest.Database == "sqlite" {
-		stagingFile, err := os.CreateTemp(filepath.Dir(*root), ".dotgan-db-restore-")
+		stagingFile, err := os.CreateTemp(filepath.Dir(*root), ".kremhub-db-restore-")
 		if err != nil {
 			return err
 		}
@@ -387,18 +388,18 @@ func restore(args []string) error {
 func postgresCommandConfig(databaseURL string) ([]string, string, error) {
 	u, err := url.Parse(databaseURL)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" {
-		return nil, "", errors.New("DOTGAN_DATABASE_URL must be a valid PostgreSQL URL")
+		return nil, "", errors.New("KREMHUB_DATABASE_URL must be a valid PostgreSQL URL")
 	}
 	database, err := url.PathUnescape(strings.TrimPrefix(u.EscapedPath(), "/"))
 	if err != nil || database == "" || strings.Contains(database, "/") {
-		return nil, "", errors.New("DOTGAN_DATABASE_URL must include one database name")
+		return nil, "", errors.New("KREMHUB_DATABASE_URL must include one database name")
 	}
 	port := u.Port()
 	if port == "" {
 		port = "5432"
 	}
 	if _, err := net.LookupPort("tcp", port); err != nil {
-		return nil, "", errors.New("DOTGAN_DATABASE_URL contains an invalid port")
+		return nil, "", errors.New("KREMHUB_DATABASE_URL contains an invalid port")
 	}
 	env := []string{"PGHOST=" + u.Hostname(), "PGPORT=" + port, "PGDATABASE=" + database}
 	if u.User != nil {
@@ -420,10 +421,10 @@ func postgresCommandConfig(databaseURL string) ([]string, string, error) {
 	for key, values := range u.Query() {
 		envName, ok := queryEnv[key]
 		if !ok {
-			return nil, "", fmt.Errorf("DOTGAN_DATABASE_URL query option %q is unsupported by backup", key)
+			return nil, "", fmt.Errorf("KREMHUB_DATABASE_URL query option %q is unsupported by backup", key)
 		}
 		if len(values) != 1 {
-			return nil, "", fmt.Errorf("DOTGAN_DATABASE_URL query option %q must appear once", key)
+			return nil, "", fmt.Errorf("KREMHUB_DATABASE_URL query option %q must appear once", key)
 		}
 		env = append(env, envName+"="+values[0])
 	}

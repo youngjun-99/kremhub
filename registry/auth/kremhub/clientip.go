@@ -1,23 +1,23 @@
-package dotgan
+package kremhub
 
 import (
 	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
-	"os"
 	"strings"
 	"sync"
 
 	"github.com/distribution/distribution/v3/console/store"
+	"github.com/distribution/distribution/v3/internal/legacyenv"
 )
 
 // EnvTrustedProxies lists the reverse proxies (comma-separated IPs or CIDRs)
 // whose X-Forwarded-For header is believed when an address grants access.
-const EnvTrustedProxies = "DOTGAN_TRUSTED_PROXIES"
+const EnvTrustedProxies = "KREMHUB_TRUSTED_PROXIES"
 
 var trustedProxies = sync.OnceValues(func() ([]netip.Prefix, error) {
-	return parseTrustedProxies(os.Getenv(EnvTrustedProxies))
+	return parseTrustedProxies(legacyenv.Getenv(EnvTrustedProxies))
 })
 
 func parseTrustedProxies(value string) ([]netip.Prefix, error) {

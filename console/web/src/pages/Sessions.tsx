@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, formatDate, formatWhen, type Session } from "../api";
+import { api, type Session } from "../api";
 import { useLang } from "../i18n";
-import { Confirm, EmptyState, ErrorLine, Loading, PageHeader } from "../ui";
+import { Actions, Badge, DataTable, ErrorLine, errorText, Loading, When } from "../ui";
 
 export function Sessions() {
   const { t } = useLang();
@@ -12,79 +12,74 @@ export function Sessions() {
     api
       .listSessions()
       .then((r) => setSessions(r.sessions))
-      .catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+      .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
 
   return (
-    <div>
-      <PageHeader level={2} title={t("sessionsTitle")} desc={t("sessionsDesc")} />
-
+    <>
       <ErrorLine error={error} />
-
       {sessions === null ? (
-        <Loading />
-      ) : sessions.length === 0 ? (
-        <EmptyState>{t("sessionsEmpty")}</EmptyState>
+        !error && <Loading />
       ) : (
-        <div className="panel overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t("session")}</th>
-                <th>{t("colIp")}</th>
-                <th>{t("agent")}</th>
-                <th>{t("opened")}</th>
-                <th>{t("lastSeen")}</th>
-                <th>{t("expires")}</th>
-                <th className="text-right">{t("ops")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((s) => (
-                <tr key={s.id}>
-                  <td className="cell-nowrap">
-                    <span className="font-mono text-[12.5px] text-muted">{s.id.slice(0, 8)}</span>
-                    {s.current && <span className="badge badge-accent ml-2">{t("thisOne")}</span>}
-                  </td>
-                  <td className="cell-nowrap font-mono text-[12.5px] text-muted">{s.ip || "—"}</td>
-                  <td className="max-w-64 truncate text-[13px] text-muted" title={s.userAgent}>
-                    {s.userAgent || "—"}
-                  </td>
-                  <td className="cell-nowrap text-muted" title={formatDate(s.createdAt)}>
-                    {formatWhen(s.createdAt)}
-                  </td>
-                  <td className="cell-nowrap text-muted" title={formatDate(s.lastSeenAt)}>
-                    {formatWhen(s.lastSeenAt)}
-                  </td>
-                  <td className="cell-nowrap text-muted" title={formatDate(s.expiresAt)}>
-                    {formatWhen(s.expiresAt)}
-                  </td>
-                  <td className="cell-actions">
-                    {!s.current && (
-                      <Confirm
-                        message={t("revokeSessionWarn")}
-                        action={t("revoke")}
-                        target={s.id.slice(0, 8)}
-                        danger
-                        small
-                        onConfirm={async () => {
-                          try {
-                            await api.revokeSession(s.id);
-                            load();
-                          } catch (e) {
-                            setError(e instanceof ApiError ? e.message : String(e));
-                          }
-                        }}
-                      />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label={t("sessionsTitle")}
+          rows={sessions}
+          rowKey={(session) => session.id}
+          empty={t("sessionsEmpty")}
+          columns={[
+            {
+              key: "session",
+              header: t("session"),
+              cell: (session) => (
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span className="ident">{session.id.slice(0, 8)}</span>
+                  {session.current && <Badge label={t("thisOne")} />}
+                </span>
+              ),
+            },
+            {
+              key: "ip",
+              header: t("colIp"),
+              cell: (session) => <span className="ident text-secondary">{session.ip || "—"}</span>,
+            },
+            {
+              key: "agent",
+              header: t("agent"),
+              cell: (session) => (
+                <span className="block max-w-64 truncate text-secondary" title={session.userAgent}>
+                  {session.userAgent || "—"}
+                </span>
+              ),
+            },
+            { key: "opened", header: t("opened"), cell: (session) => <When at={session.createdAt} /> },
+            { key: "seen", header: t("lastSeen"), cell: (session) => <When at={session.lastSeenAt} /> },
+            { key: "expires", header: t("expires"), cell: (session) => <When at={session.expiresAt} /> },
+          ]}
+          actions={(session) =>
+            !session.current && (
+              <Actions
+                target={session.id.slice(0, 8)}
+                primary={[
+                  {
+                    label: t("revoke"),
+                    confirm: t("revokeSessionWarn"),
+                    danger: true,
+                    run: async () => {
+                      try {
+                        await api.revokeSession(session.id);
+                        load();
+                      } catch (e) {
+                        setError(errorText(e));
+                      }
+                    },
+                  },
+                ]}
+              />
+            )
+          }
+        />
       )}
-    </div>
+    </>
   );
 }

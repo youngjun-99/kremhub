@@ -1,253 +1,123 @@
-import { useState } from "react";
-import { api, ApiError, formatDate, type User } from "../api";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { type FormEvent, useState } from "react";
+import { api, formatDate, type User } from "../api";
 import { useLang } from "../i18n";
 import { validConsolePassword } from "../password";
-import { ErrorLine, Field, Modal, Notice } from "../ui";
+import { Button, ErrorLine, errorText, IdentInput, Modal, Notice } from "../ui";
+import { PasswordFields, usePasswordDraft } from "./PasswordFields";
 
-/**
- * My-account modal, nginx-proxy-guard style: opened from the username in the
- * header, with info / password tabs. The info tab shows detail cards with
- * inline edit forms; the password tab is current/new/confirm.
- */
+/** The signed-in person's own account: profile and password. */
 export function AccountModal({
   me,
   onClose,
   onChanged,
-  onLogout,
 }: {
   me: User;
   onClose: () => void;
   onChanged: () => void;
-  onLogout: () => void;
 }) {
   const { t } = useLang();
-  const [tab, setTab] = useState<"info" | "password">("info");
+  const [tab, setTab] = useState("info");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const accountTabs: Array<"info" | "password"> = ["info", "password"];
+  const [busy, setBusy] = useState(false);
+  const [username, setUsername] = useState(me.username);
+  const [displayName, setDisplayName] = useState(me.displayName);
+  const draft = usePasswordDraft();
+  const changed = username !== me.username || displayName !== me.displayName;
 
-  // wraps a mutation: clears banners, reports success/error, refreshes /me
-  const run = async (fn: () => Promise<void>, okMsg: string) => {
+  // wraps a mutation: clears banners, reports success or the error, refreshes /me
+  const run = (work: () => Promise<unknown>, okMessage: string) => async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError(null);
     setSuccess(null);
     try {
-      await fn();
-      setSuccess(okMsg);
+      await work();
+      setSuccess(okMessage);
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-      throw err;
-    }
-  };
-
-  return (
-    <Modal title={t("accountTitle")} subtitle={me.username} onClose={onClose} wide>
-      <div className="subnav mb-5" role="tablist" aria-label={t("accountTitle")}>
-        {accountTabs.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => {
-              setTab(id);
-              setError(null);
-              setSuccess(null);
-            }}
-            className="subtab"
-          >
-            {id === "info" ? t("accountInfoTab") : t("accountPasswordTab")}
-          </button>
-        ))}
-      </div>
-
-      <ErrorLine error={error} />
-      {success && <Notice>{success}</Notice>}
-
-      {tab === "info" ? (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <EditableCard
-              label={t("operatorId")} value={me.username} normalize={(v) => v.toLowerCase()}
-              onSave={(v) => run(() => api.updateMe({ username: v }).then(() => {}), t("accountUpdatedOk"))}
-            />
-            <EditableCard
-              label={t("displayName")} value={me.displayName}
-              onSave={(v) => run(() => api.updateMe({ displayName: v }).then(() => {}), t("accountUpdatedOk"))}
-            />
-            <InfoCard label={t("role")} value={me.role} />
-            <InfoCard label={t("created")} value={formatDate(me.createdAt)} />
-            <InfoCard label={t("passwordChanged")} value={formatDate(me.passwordChangedAt)} />
-          </div>
-
-          <div className="border-t border-line pt-4">
-            <button type="button" className="btn btn-danger" onClick={onLogout}>
-              {t("signOut")}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <PasswordForm
-          onSubmit={(current, next) =>
-            run(() => api.changeMyPassword(current, next).then(() => {}), t("passwordChangedOk"))
-          }
-        />
-      )}
-    </Modal>
-  );
-}
-
-function InfoCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg bg-raised/60 p-4">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="tabular mt-0.5 truncate text-sm font-medium">{value || "—"}</p>
-    </div>
-  );
-}
-
-/** Value card with an inline edit form behind an "edit" link, NPG-style. */
-function EditableCard({
-  label,
-  value,
-  normalize,
-  onSave,
-}: {
-  label: string;
-  value: string;
-  normalize?: (v: string) => string;
-  onSave: (value: string) => Promise<void>;
-}) {
-  const { t } = useLang();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await onSave(draft);
-      setEditing(false);
-    } catch {
-      // error surfaced by the modal banner
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="rounded-lg bg-raised/60 p-4">
-      <p className="text-xs text-muted">{label}</p>
-      {!editing ? (
-        <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-sm font-medium">{value || "—"}</p>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm -my-1 -mr-2 text-accent"
-            aria-label={`${t("edit")}: ${label}`}
-            onClick={() => {
-              setDraft(value);
-              setEditing(true);
-            }}
-          >
-            {t("edit")}
-          </button>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="mt-2 space-y-2">
-          <input
-            className="field"
-            value={draft}
-            onChange={(e) => setDraft(normalize ? normalize(e.target.value) : e.target.value)}
-            aria-label={label}
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
+    <Modal title={t("accountTitle")} subtitle={me.username} onClose={onClose}>
+      <TabList
+        value={tab}
+        onChange={(value) => {
+          setTab(value);
+          setError(null);
+          setSuccess(null);
+        }}
+      >
+        <Tab value="info" label={t("accountInfoTab")} />
+        <Tab value="password" label={t("accountPasswordTab")} />
+      </TabList>
+      <ErrorLine error={error} />
+      {success && <Notice>{success}</Notice>}
+      {tab === "info" ? (
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={run(
+            () =>
+              api.updateMe({
+                ...(username !== me.username ? { username } : {}),
+                ...(displayName !== me.displayName ? { displayName } : {}),
+              }),
+            t("accountUpdatedOk"),
+          )}
+        >
+          <IdentInput
+            label={t("operatorId")}
+            value={username}
+            onChange={(value) => setUsername(value.toLowerCase())}
           />
-          <div className="flex gap-2">
-            <button className="btn btn-primary btn-sm" disabled={busy || !draft}>
-              {busy ? t("saving") : t("save")}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => setEditing(false)}>
-              {t("cancel")}
-            </button>
+          <TextInput label={t("displayName")} value={displayName} onChange={setDisplayName} />
+          <MetadataList>
+            <MetadataListItem label={t("role")}>{me.role}</MetadataListItem>
+            <MetadataListItem label={t("created")}>{formatDate(me.createdAt)}</MetadataListItem>
+            <MetadataListItem label={t("passwordChanged")}>
+              {formatDate(me.passwordChangedAt)}
+            </MetadataListItem>
+          </MetadataList>
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              label={busy ? t("saving") : t("save")}
+              isLoading={busy}
+              isDisabled={!changed || !username}
+            />
+          </div>
+        </form>
+      ) : (
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={run(async () => {
+            await api.changeMyPassword(draft.current, draft.next);
+            draft.reset();
+          }, t("passwordChangedOk"))}
+        >
+          <PasswordFields draft={draft} username={me.username} />
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              label={busy ? t("saving") : t("changePassphrase")}
+              isLoading={busy}
+              isDisabled={
+                !draft.current || !validConsolePassword(draft.next) || draft.confirm !== draft.next
+              }
+            />
           </div>
         </form>
       )}
-    </div>
-  );
-}
-
-function PasswordForm({
-  onSubmit,
-}: {
-  onSubmit: (current: string, next: string) => Promise<void>;
-}) {
-  const { t } = useLang();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [mismatch, setMismatch] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (next !== confirm) {
-      setMismatch(true);
-      return;
-    }
-    setMismatch(false);
-    setBusy(true);
-    try {
-      await onSubmit(current, next);
-      setCurrent("");
-      setNext("");
-      setConfirm("");
-    } catch {
-      // error surfaced by the modal banner
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="max-w-sm">
-      {mismatch && <ErrorLine error={t("passwordMismatch")} />}
-      <Field label={t("currentPassword")}>
-        <input
-          className="field"
-          type="password"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
-      </Field>
-      <Field label={t("newPassword")} hint={t("minChars")}>
-        <input
-          className="field"
-          type="password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-          autoComplete="new-password"
-          minLength={8}
-          required
-        />
-      </Field>
-      <Field label={t("confirmPassword")}>
-        <input
-          className="field"
-          type="password"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          autoComplete="new-password"
-          required
-        />
-      </Field>
-      <button className="btn btn-primary" disabled={busy || !current || !validConsolePassword(next) || !confirm}>
-        {busy ? t("saving") : t("changePassphrase")}
-      </button>
-    </form>
+    </Modal>
   );
 }
