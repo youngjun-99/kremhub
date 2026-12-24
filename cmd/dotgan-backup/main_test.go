@@ -301,13 +301,13 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 		"credential_pull_repository", "credential_push_repository", "garbage_collection_run",
 		"registry_credential", "registry_manifest_state", "registry_tag_state", "repo_policy",
 		"repository_quota", "repository_quota_blob", "repository_quota_reservation",
-		"schema_migration", "tag_immutability_rule", "tag_retention_rule", "webhook_delivery", "webhook_endpoint",
+		"schema_migration", "tag_immutability_rule", "tag_retention_rule", "trusted_push_ip", "webhook_delivery", "webhook_endpoint",
 	} {
 		if !strings.Contains(archiveList, "TABLE DATA public "+table) {
 			t.Fatalf("PostgreSQL archive does not contain table data for %s", table)
 		}
 	}
-	t.Log("PostgreSQL archive contains table data for all 20 console schema tables")
+	t.Log("PostgreSQL archive contains table data for all 21 console schema tables")
 
 	var tablesBefore int
 	if err := restoreDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public'`).Scan(&tablesBefore); err != nil {

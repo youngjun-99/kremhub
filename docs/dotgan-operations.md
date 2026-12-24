@@ -20,6 +20,37 @@ PUT|DELETE               /api/tag-immutability-rules/{id}
 
 Example body: `{"repositoryGlob":"production/*","tagGlob":"v[0-9]*"}`.
 
+## Trusted push addresses
+
+An Admin can let specific addresses push without `docker login`. A request that
+carries no credentials and comes from a registered network may pull and push
+every repository. Delete and catalog listing still require a credential, a
+request that does carry credentials is always checked against them, and tag
+immutability and quotas apply as usual. The activity log actor is `ip:<address>`.
+
+```text
+GET|POST                 /api/trusted-ips
+DELETE                   /api/trusted-ips/{id}
+```
+
+Example body: `{"cidr":"203.0.113.10","description":"build server"}`. `cidr` is
+one address or a network; `/0` is refused.
+
+Behind a reverse proxy the connection comes from the proxy, so set
+`DOTGAN_TRUSTED_PROXIES` to the proxy's address as Dotgan sees it, for example
+`172.18.0.5` or a dedicated proxy network `172.18.0.0/16`. Dotgan then reads
+`X-Forwarded-For` from the right and uses the first address that is not a listed
+proxy, so entries a client adds itself are ignored. List only proxies: any host
+in this range can claim any address. The proxy must append to or set
+`X-Forwarded-For` (nginx: `$proxy_add_x_forwarded_for`). A forwarded request from
+an unlisted proxy never matches, even if the proxy's own address is registered.
+
+`GET /api/trusted-ips` returns `currentIp`, the caller's address by the same
+rules, or `currentIpError`. Check it before registering: a TCP-level proxy, or
+Docker's userland proxy, sends no header and makes every client appear as one
+gateway address such as `172.17.0.1`. Never register such an address, because
+that opens push to everyone.
+
 ## Tag retention
 
 Retention rules are repository-specific and start disabled. A rule may keep the

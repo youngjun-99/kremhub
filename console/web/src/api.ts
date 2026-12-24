@@ -85,6 +85,21 @@ export interface TagImmutabilityRule {
   updatedAt: string;
 }
 
+export interface TrustedIp {
+  id: string;
+  cidr: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrustedIpList {
+  trustedIps: TrustedIp[];
+  /** The caller's address as access decisions see it; "" when unknown. */
+  currentIp: string;
+  currentIpError: string;
+}
+
 export interface TagRetentionRule {
   id: string;
   repository: string;
@@ -453,6 +468,12 @@ export const api = {
     ),
   deleteTagRule: (id: string) =>
     req<{ ok: boolean }>("DELETE", `/api/tag-immutability-rules/${id}`),
+
+  listTrustedIps: () => req<TrustedIpList>("GET", "/api/trusted-ips"),
+  createTrustedIp: (input: { cidr: string; description: string }) =>
+    req<{ trustedIp: TrustedIp }>("POST", "/api/trusted-ips", input),
+  deleteTrustedIp: (id: string) =>
+    req<{ ok: boolean }>("DELETE", `/api/trusted-ips/${id}`),
 
   listTagRetentionRules: () =>
     req<{ rules: TagRetentionRule[] }>("GET", "/api/tag-retention-rules"),

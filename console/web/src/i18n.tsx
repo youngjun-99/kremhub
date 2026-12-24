@@ -241,6 +241,20 @@ const en = {
     "No immutability rules. Any existing tag can be overwritten or deleted.",
   deleteRuleWarn:
     "Removes this protection. Matching tags can be changed right away.",
+  trustedIpTitle: "Push without a password",
+  trustedIpDesc:
+    "Clients at these addresses can docker push and pull without docker login",
+  trustedIpWarn:
+    "Anyone at a listed address can push to and pull from every repository. Deleting images still requires an account.",
+  trustedIpAdd: "Add IP",
+  trustedIpAddress: "IP address or CIDR",
+  trustedIpAddressHint: "One address (203.0.113.10) or a network (10.0.0.0/24).",
+  trustedIpDescriptionPlaceholder: "Office build server",
+  trustedIpEmpty: "No addresses. Every push requires docker login.",
+  trustedIpDeleteWarn: "Clients at this address need docker login again right away.",
+  trustedIpCurrent: "Your current IP, as the console sees it:",
+  trustedIpUnknown:
+    "Your IP can't be verified. If a reverse proxy is in front, set DOTGAN_TRUSTED_PROXIES to its address.",
   retentionTitle: "Tag retention",
   retentionDesc:
     "Untag old pushes automatically, then remove manifests that stay untagged",
@@ -691,6 +705,19 @@ const ko: typeof en = {
     "불변성 규칙이 없습니다. 기존 태그를 덮어쓰거나 삭제할 수 있습니다.",
   deleteRuleWarn:
     "이 보호 규칙을 지우면 일치하는 태그를 바로 바꿀 수 있게 됩니다.",
+  trustedIpTitle: "비밀번호 없이 푸시",
+  trustedIpDesc: "등록한 IP에서는 docker login 없이 push와 pull을 할 수 있습니다",
+  trustedIpWarn:
+    "등록한 IP에서는 누구나 모든 저장소에 push와 pull을 할 수 있습니다. 이미지 삭제에는 계속 계정이 필요합니다.",
+  trustedIpAdd: "IP 추가",
+  trustedIpAddress: "IP 주소 또는 CIDR",
+  trustedIpAddressHint: "주소 하나(203.0.113.10) 또는 대역(10.0.0.0/24)을 입력하세요.",
+  trustedIpDescriptionPlaceholder: "사무실 빌드 서버",
+  trustedIpEmpty: "등록한 IP가 없습니다. 모든 push에 docker login이 필요합니다.",
+  trustedIpDeleteWarn: "이 IP에서는 바로 다시 docker login이 필요해집니다.",
+  trustedIpCurrent: "콘솔에서 확인한 현재 내 IP:",
+  trustedIpUnknown:
+    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 DOTGAN_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
   retentionTitle: "태그 리텐션",
   retentionDesc:
     "오래된 push 태그를 자동으로 떼고, 태그 없이 남은 manifest를 삭제합니다",

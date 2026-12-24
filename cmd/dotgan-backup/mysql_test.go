@@ -162,8 +162,8 @@ func TestMySQLBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("manifest database=%q", manifest.Database)
 	}
 	tables, err := scanMySQLDump(filepath.Join(backupDir, mysqlDumpFile), nil, nil)
-	if err != nil || len(tables) != 20 {
-		t.Fatalf("dump tables=%d,%v want the 20 console schema tables", len(tables), err)
+	if err != nil || len(tables) != 21 {
+		t.Fatalf("dump tables=%d,%v want the 21 console schema tables", len(tables), err)
 	}
 	// restore keeps the replaced storage as <root>.pre-restore-<second>, so
 	// back-to-back restores need the previous one cleared.

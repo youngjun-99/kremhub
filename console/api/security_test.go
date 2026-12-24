@@ -67,6 +67,7 @@ func TestConsoleEndpointRoleMatrixDefaultDeny(t *testing.T) {
 		{"GET /api/secrets", developers()}, {"POST /api/secrets", developers()}, {"PATCH /api/secrets/{id}", developers()}, {"POST /api/secrets/{id}/rotate", developers()}, {"DELETE /api/secrets/{id}", developers()},
 		{"GET /api/tag-immutability-rules", developers()}, {"POST /api/tag-immutability-rules", developers()}, {"PUT /api/tag-immutability-rules/{id}", developers()}, {"DELETE /api/tag-immutability-rules/{id}", developers()},
 		{"GET /api/tag-retention-rules", admins()}, {"POST /api/tag-retention-rules", admins()}, {"PUT /api/tag-retention-rules/{id}", admins()}, {"DELETE /api/tag-retention-rules/{id}", admins()}, {"POST /api/tag-retention-rules/{id}/dry-run", admins()}, {"POST /api/tag-retention-rules/{id}/run", admins()},
+		{"GET /api/trusted-ips", admins()}, {"POST /api/trusted-ips", admins()}, {"DELETE /api/trusted-ips/{id}", admins()},
 		{"GET /api/users", admins()}, {"POST /api/users", admins()}, {"PATCH /api/users/me", developers()}, {"PATCH /api/users/{id}", admins()}, {"DELETE /api/users/{id}", admins()}, {"POST /api/users/me/password", developers()},
 		{"GET /api/sessions", developers()}, {"DELETE /api/sessions/{id}", developers()},
 		{"GET /api/settings", admins()}, {"PUT /api/settings", admins()}, {"GET /api/logs", admins()},

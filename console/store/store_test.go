@@ -95,7 +95,7 @@ func TestRecursiveTagGlob(t *testing.T) {
 
 func TestOperationalTablesHaveRequiredTimestamps(t *testing.T) {
 	s := testStore(t)
-	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan", "credential_pull_repository", "tag_retention_rule", "registry_manifest_state", "registry_tag_state", "repository_quota", "repository_quota_blob", "repository_quota_reservation"} {
+	for _, table := range []string{"tag_immutability_rule", "garbage_collection_run", "webhook_endpoint", "webhook_delivery", "artifact_scan", "credential_pull_repository", "tag_retention_rule", "registry_manifest_state", "registry_tag_state", "repository_quota", "repository_quota_blob", "repository_quota_reservation", "trusted_push_ip"} {
 		if s.Dialect() == MySQL {
 			var notNull int
 			if err := s.queryRow(context.Background(), `SELECT COUNT(*) FROM information_schema.columns

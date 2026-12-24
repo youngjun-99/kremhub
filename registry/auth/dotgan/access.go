@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -83,6 +84,7 @@ type accessController struct {
 	store    *store.Store
 	cache    *verifyCache
 	activity *activityDedup
+	proxies  []netip.Prefix
 }
 
 var _ auth.AccessController = &accessController{}
@@ -98,17 +100,28 @@ func newAccessController(options map[string]any) (auth.AccessController, error) 
 		return nil, fmt.Errorf("dotgan access controller: %w", err)
 	}
 
+	proxies, err := trustedProxies()
+	if err != nil {
+		return nil, fmt.Errorf("dotgan access controller: %w", err)
+	}
+
 	return &accessController{
 		realm:    realm.(string),
 		store:    s,
 		cache:    newVerifyCache(verifyCacheTTL),
 		activity: newActivityDedup(activityDedupTTL),
+		proxies:  proxies,
 	}, nil
 }
 
 func (ac *accessController) Authorized(req *http.Request, accessRecords ...auth.Access) (*auth.Grant, error) {
 	username, password, ok := req.BasicAuth()
 	if !ok {
+		if req.Header.Get("Authorization") == "" {
+			if grant := ac.authorizeTrustedIP(req, accessRecords); grant != nil {
+				return grant, nil
+			}
+		}
 		return nil, &challenge{realm: ac.realm, err: auth.ErrInvalidCredential}
 	}
 
@@ -152,9 +165,40 @@ func (ac *accessController) Authorized(req *http.Request, accessRecords ...auth.
 
 	// Activity log: registry pull/push per image (manifest requests only —
 	// blob traffic would flood the log).
-	ac.logActivity(req, username)
+	ac.logActivity(req, username, requestIP(req))
 
 	return &auth.Grant{User: auth.UserInfo{Name: username}}, nil
+}
+
+// authorizeTrustedIP grants pull and push to a request without credentials
+// from a trusted push network. Push needs pull mid-flow (layer HEADs and
+// cross-repo mounts). Delete and catalog listing still require a credential.
+// It returns nil when the request must be challenged as usual.
+//
+// The bare /v2/ probe has no access records and is granted too: docker reads
+// the 401 there as "login required" and would never attempt the push.
+func (ac *accessController) authorizeTrustedIP(req *http.Request, accessRecords []auth.Access) *auth.Grant {
+	for _, access := range accessRecords {
+		if access.Type != "repository" || (access.Action != "pull" && access.Action != "push") {
+			return nil
+		}
+	}
+	addr, err := resolveClientIP(req, ac.proxies)
+	if err != nil {
+		dcontext.GetLogger(req.Context()).Debugf("dotgan: trusted ip check skipped: %v", err)
+		return nil
+	}
+	trusted, err := ac.store.IsTrustedPushIP(req.Context(), addr)
+	if err != nil {
+		dcontext.GetLogger(req.Context()).Warnf("dotgan: trusted ip lookup: %v", err)
+		return nil
+	}
+	if !trusted {
+		return nil
+	}
+	name := "ip:" + addr.String()
+	ac.logActivity(req, name, addr.String())
+	return &auth.Grant{User: auth.UserInfo{Name: name}}
 }
 
 // manifestPath matches /v2/<name>/manifests/<reference>.
@@ -163,7 +207,7 @@ var manifestPath = regexp.MustCompile(`^/v2/(.+)/manifests/([^/]+)$`)
 // logActivity records one pull/push entry per image reference. docker issues
 // several authenticated requests per operation, so entries are deduplicated
 // over a short window and only manifest requests count.
-func (ac *accessController) logActivity(r *http.Request, username string) {
+func (ac *accessController) logActivity(r *http.Request, username, ip string) {
 	var action string
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
@@ -187,7 +231,7 @@ func (ac *accessController) logActivity(r *http.Request, username string) {
 	}
 	ac.store.AuditEvent(store.AuditLog{
 		Source: store.AuditSourceRegistry, Actor: username, Action: action, Detail: detail,
-		TargetRepository: m[1], Outcome: "success", IP: requestIP(r),
+		TargetRepository: m[1], Outcome: "success", IP: ip,
 	})
 }
 

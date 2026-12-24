@@ -20,6 +20,7 @@ import {
   Modal,
   PageHeader,
 } from "../ui";
+import { TrustedIps } from "./TrustedIps";
 
 function RuleModal({
   rule,
@@ -514,6 +515,7 @@ export function Policies({ role }: { role: Role }) {
         />
       )}
       {role === "admin" && <RetentionPolicies />}
+      {role === "admin" && <TrustedIps />}
     </div>
   );
 }

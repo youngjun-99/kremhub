@@ -85,6 +85,11 @@ sequenceDiagram
   Changes apply immediately because the console flushes the verify cache. Legacy API clients
   may still send `canPush`; `true` maps to `all` and `false` to `none`. Rotating a secret
   changes only its password and preserves this scope.
+- An Admin can register trusted IPs or CIDRs under **Policies → Push without a password**.
+  Requests without credentials from those addresses may push and pull every repository;
+  delete and catalog listing still need an account. Changes apply immediately, and the
+  activity log records the actor as `ip:<address>`. **Behind a reverse proxy, set
+  `DOTGAN_TRUSTED_PROXIES`** — see [trusted push addresses](docs/dotgan-operations.md#trusted-push-addresses).
 - Console sessions: the JWT (HS256) carries only a session id; the `console_session` row is
   the source of truth. 30-minute sliding idle expiry by default — activity keeps the session alive (30-day absolute cap), adjustable in the console settings page. Changing your password
   revokes every other session. The JWT secret is generated on first boot and persisted in
@@ -175,6 +180,7 @@ For UI work run `cd console/web && npm run dev` — vite proxies `/api` to `:500
 | `DOTGAN_JWT_SECRET` | console session JWT signing key | (generated, kept in DB) |
 | `DOTGAN_CONSOLE_ADDR` | console listen address | `:5001` |
 | `DOTGAN_REGISTRY_HOST` | registry address the console shows in `docker login`/`pull` snippets and copied image references; set it when clients reach the registry through another host or port (reverse proxy) | the console's hostname + the registry listen port |
+| `DOTGAN_TRUSTED_PROXIES` | comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is believed when matching trusted push addresses | (unset → forwarded requests never match) |
 | `DOTGAN_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
 | `DOTGAN_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
 | `DOTGAN_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
@@ -358,6 +364,11 @@ sequenceDiagram
   미래 repository 이름도 미리 등록할 수 있다. 변경은 검증 캐시를 비워 **즉시 반영**된다.
   기존 API의 `canPush`도 호환하며 `true`는 `all`, `false`는 `none`으로 해석한다. Secret
   rotate는 비밀번호만 바꾸고 repository 권한은 그대로 유지한다.
+- Admin은 **정책 → 비밀번호 없이 푸시**에서 신뢰할 IP나 CIDR을 등록할 수 있다. 등록한
+  주소에서 인증 정보 없이 온 요청은 모든 저장소에 push와 pull을 할 수 있고, 삭제와 카탈로그
+  조회에는 계속 계정이 필요하다. 변경은 즉시 반영되며 활동 로그에는 `ip:<주소>`로 남는다.
+  **리버스 프록시 뒤라면 `DOTGAN_TRUSTED_PROXIES`를 지정해야 한다** —
+  [운영 문서](docs/dotgan-operations.md#trusted-push-addresses) 참고.
 - 콘솔 세션: JWT(HS256)는 세션 id만 담고, 진실은 `console_session` 행.
   유휴 30분 슬라이딩(기본값) — 활동 중이면 계속 연장 (절대 상한 30일). 콘솔 설정 페이지에서 조정 가능. 비밀번호 변경 시 본인 외 세션 전부 폐기.
   JWT 시크릿은 미설정 시 최초 기동에 생성해 DB(`console_setting`)에 보관 — 재시작에도 세션 유지.
@@ -444,6 +455,7 @@ UI 개발은 `cd console/web && npm run dev` — vite가 `/api`는 `:5001`로, `
 | `DOTGAN_JWT_SECRET` | 콘솔 세션 JWT 서명키 | (생성 후 DB 보관) |
 | `DOTGAN_CONSOLE_ADDR` | 콘솔 리슨 주소 | `:5001` |
 | `DOTGAN_REGISTRY_HOST` | 콘솔의 `docker login`/`pull` 예시와 복사되는 이미지 주소에 쓰는 레지스트리 주소. 리버스 프록시처럼 클라이언트가 다른 호스트·포트로 접속할 때 지정 | 콘솔 호스트명 + 레지스트리 리슨 포트 |
+| `DOTGAN_TRUSTED_PROXIES` | 비밀번호 없이 푸시할 IP를 판별할 때 `X-Forwarded-For`를 믿을 리버스 프록시의 IP/CIDR (쉼표로 구분) | (없음 → 프록시를 거친 요청은 허용되지 않음) |
 
 `REGISTRY_*` 접두사는 upstream 설정 파서가 소비하므로 콘솔 변수는 `DOTGAN_*`를 쓴다.
 
