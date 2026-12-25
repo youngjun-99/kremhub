@@ -226,7 +226,7 @@ func TestOIDCChecksStateNonceAndAudience(t *testing.T) {
 
 func TestOIDCStartsAtTheConsoleURL(t *testing.T) {
 	h, _, _ := oidcHandler(t)
-	res := do(h, "GET", "http://10.1.0.11:55001/api/auth/oidc/login")
+	res := do(h, "GET", "http://192.0.2.10:5001/api/auth/oidc/login")
 	if got := res.Header.Get("Location"); got != "https://console.test/api/auth/oidc/login" {
 		t.Fatalf("location = %q", got)
 	}
