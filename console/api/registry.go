@@ -181,6 +181,7 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 	}
 
 	if len(doc.Manifests) > 0 { // image index / manifest list
+		info.Created = c.indexCreated(repo, doc)
 		for i, m := range doc.Manifests {
 			info.Blobs[m.Digest] = m.Size
 			if m.Platform.OS != "" || m.Platform.Architecture != "" {
@@ -225,6 +226,60 @@ func (c *registryClient) manifest(repo, reference string) (*manifestInfo, error)
 		}
 	}
 	return info, nil
+}
+
+// indexCreated returns the build time of the first platform image in an index
+// that has one. Attestations are listed with an "unknown" platform.
+func (c *registryClient) indexCreated(repo string, index manifestDoc) *time.Time {
+	for i, m := range index.Manifests {
+		if i >= 8 {
+			break
+		}
+		if m.Platform.OS == "unknown" {
+			continue
+		}
+		var child manifestDoc
+		if _, err := c.getJSON("/v2/"+repo+"/manifests/"+m.Digest, manifestAccept, &child); err != nil || child.Config.Digest == "" {
+			continue
+		}
+		var cfg struct {
+			Created *time.Time `json:"created"`
+		}
+		if _, err := c.getJSON("/v2/"+repo+"/blobs/"+child.Config.Digest, "", &cfg); err == nil && cfg.Created != nil {
+			return cfg.Created
+		}
+	}
+	return nil
+}
+
+// children lists the manifests an image index points at. A plain image has
+// none, and neither has a manifest that no longer exists.
+func (c *registryClient) children(repo, digest string) ([]string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.base+"/v2/"+repo+"/manifests/"+digest, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", manifestAccept)
+	resp, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("registry GET manifest: %s", resp.Status)
+	}
+	var doc manifestDoc
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		return nil, err
+	}
+	digests := make([]string, 0, len(doc.Manifests))
+	for _, m := range doc.Manifests {
+		digests = append(digests, m.Digest)
+	}
+	return digests, nil
 }
 
 func (c *registryClient) repositoryBlobs(repo string) (map[string]int64, error) {

@@ -69,6 +69,13 @@ func (j *maintenanceJobs) gcScheduler() {
 			cancel()
 			continue
 		}
+		if dryRaw == "false" {
+			// Wait for a quiet hour instead of recording a failed run.
+			if unsafe, err := recentUploads(j.storageRoot, defaultUploadSafetyWindow); err == nil && unsafe {
+				cancel()
+				continue
+			}
+		}
 		runs, _, err := j.store.ListGCRuns(ctx, 1, "")
 		if err == nil && (len(runs) == 0 || time.Since(runs[0].CreatedAt) >= time.Duration(interval)*time.Minute) {
 			run := &store.GCRun{DryRun: dryRaw != "false"}
@@ -145,6 +152,9 @@ func (j *maintenanceJobs) runGC(id string) {
 			finish("failed", "recent or active upload detected inside the safety window")
 			return
 		}
+		// The collector is another process: whatever it removed, even in a run
+		// that failed halfway, must leave this process's cache too.
+		defer registrymaintenance.BlobsRemoved()
 	}
 	binary, err := os.Executable()
 	if err != nil {
@@ -155,12 +165,17 @@ func (j *maintenanceJobs) runGC(id string) {
 	if run.DryRun {
 		args = append(args, "--dry-run")
 	}
+	if j.collectsUntagged(ctx) {
+		args = append(args, "--delete-untagged")
+	}
 	args = append(args, "--", configPath)
 	cmd := exec.CommandContext(ctx, binary, args...)
-	var output cappedBuffer
+	var output, logs cappedBuffer
 	cmd.Stdout = &output
-	cmd.Stderr = &output
+	cmd.Stderr = &logs
 	if err := cmd.Run(); err != nil {
+		tail := logs.Bytes()
+		logrus.Errorf("kremhub: garbage collection: %v: %s", err, tail[max(0, len(tail)-2048):])
 		finish("failed", "garbage collection command failed: "+err.Error())
 		return
 	}
@@ -180,6 +195,23 @@ func (j *maintenanceJobs) runGC(id string) {
 	finish("succeeded", detail)
 }
 
+// collectsUntagged reports whether a run also removes manifests that no tag
+// reaches, directly or through an image index. Without that, the platform
+// images of a deleted tag stay on disk forever. An enabled retention rule with
+// a waiting period for untagged manifests takes over that decision.
+func (j *maintenanceJobs) collectsUntagged(ctx context.Context) bool {
+	rules, err := j.store.ListTagRetentionRules(ctx, true)
+	if err != nil {
+		return false
+	}
+	for _, rule := range rules {
+		if rule.UntaggedDays > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 type cappedBuffer struct{ bytes.Buffer }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
@@ -194,6 +226,8 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// recentUploads reports whether an upload is running or a push ended inside the
+// window: finishing an upload touches the repository's _uploads directory.
 func recentUploads(root string, window time.Duration) (bool, error) {
 	if root == "" {
 		return false, errors.New("destructive GC requires filesystem storage")
@@ -204,7 +238,7 @@ func recentUploads(root string, window time.Duration) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(filepath.ToSlash(path), "/_uploads/") {
+		if !strings.Contains(filepath.ToSlash(path)+"/", "/_uploads/") {
 			return nil
 		}
 		info, err := d.Info()

@@ -223,6 +223,20 @@ func TestRecentUploadSafetyWindow(t *testing.T) {
 	if err != nil || !unsafe {
 		t.Fatalf("recentUploads=%t,%v", unsafe, err)
 	}
+	// A finished upload leaves only the changed _uploads directory behind.
+	if err := os.RemoveAll(filepath.Dir(upload)); err != nil {
+		t.Fatal(err)
+	}
+	if unsafe, err = recentUploads(root, time.Hour); err != nil || !unsafe {
+		t.Fatalf("after a push: recentUploads=%t,%v", unsafe, err)
+	}
+	quiet := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(filepath.Dir(filepath.Dir(upload)), quiet, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if unsafe, err = recentUploads(root, time.Hour); err != nil || unsafe {
+		t.Fatalf("two hours later: recentUploads=%t,%v", unsafe, err)
+	}
 }
 
 func TestDestructiveGCRequiresExplicitConfirmation(t *testing.T) {

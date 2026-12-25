@@ -46,6 +46,11 @@ func NewInMemoryBlobDescriptorCacheProvider(size int) cache.BlobDescriptorCacheP
 	}
 }
 
+// Purge forgets every descriptor. Garbage collection removes blobs behind the
+// cache's back, and a stale entry would let a push skip uploading a layer that
+// no longer exists.
+func (imbdcp *inMemoryBlobDescriptorCacheProvider) Purge() { imbdcp.lru.Purge() }
+
 func (imbdcp *inMemoryBlobDescriptorCacheProvider) RepositoryScoped(repo string) (distribution.BlobDescriptorService, error) {
 	if _, err := reference.ParseNormalizedNamed(repo); err != nil {
 		if err == reference.ErrNameTooLong {

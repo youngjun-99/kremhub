@@ -49,3 +49,25 @@ func Pause(ctx context.Context) error {
 	}
 }
 func Resume() { gate.Lock(); gate.paused = false; gate.Unlock() }
+
+var removed struct {
+	sync.Mutex
+	hooks []func()
+}
+
+// OnBlobsRemoved registers a hook for after maintenance deleted blobs from storage.
+func OnBlobsRemoved(hook func()) {
+	removed.Lock()
+	defer removed.Unlock()
+	removed.hooks = append(removed.hooks, hook)
+}
+
+// BlobsRemoved runs the hooks. Call it before Resume, so that no push sees a
+// cache entry for a blob that is gone.
+func BlobsRemoved() {
+	removed.Lock()
+	defer removed.Unlock()
+	for _, hook := range removed.hooks {
+		hook()
+	}
+}

@@ -23,6 +23,7 @@ type retentionRegistry interface {
 	resolveDigest(string, string) (string, error)
 	untag(context.Context, string, string) error
 	deleteDigest(string, string) error
+	children(repo, digest string) ([]string, error)
 }
 
 type retentionDecision struct {
@@ -80,6 +81,50 @@ func (e *retentionEngine) handleRegistryEvent(event registryevents.Event) {
 			_ = e.store.RecordManifestDelete(ctx, event.Repository, event.Digest, now)
 		}
 	}
+}
+
+// reachableManifests returns every manifest that has to stay: the tagged ones,
+// the untagged ones that are not expired yet, and whatever their image indexes
+// point at. Platform images are pushed by digest, so on their own they look
+// untagged although a tag needs them.
+func (e *retentionEngine) reachableManifests(ctx context.Context, repository string, references map[string]int, expired []*store.RegistryManifestState) (map[string]bool, error) {
+	if len(expired) == 0 {
+		return nil, nil
+	}
+	isExpired := make(map[string]bool, len(expired))
+	for _, manifest := range expired {
+		isExpired[manifest.Digest] = true
+	}
+	var queue []string
+	for digest, count := range references {
+		if count > 0 {
+			queue = append(queue, digest)
+		}
+	}
+	untagged, err := e.store.ListUnreferencedManifestStates(ctx, repository, time.Now().Add(24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	for _, manifest := range untagged {
+		if !isExpired[manifest.Digest] {
+			queue = append(queue, manifest.Digest)
+		}
+	}
+	reachable := map[string]bool{}
+	for len(queue) > 0 {
+		digest := queue[0]
+		queue = queue[1:]
+		if reachable[digest] {
+			continue
+		}
+		reachable[digest] = true
+		children, err := e.registry.children(repository, digest)
+		if err != nil {
+			return nil, fmt.Errorf("read %s@%s: %w", repository, digest, err)
+		}
+		queue = append(queue, children...)
+	}
+	return reachable, nil
 }
 
 func (e *retentionEngine) runEnabled(ctx context.Context) {
@@ -210,8 +255,12 @@ func (e *retentionEngine) runRule(ctx context.Context, rule *store.TagRetentionR
 		if err != nil {
 			return result, err
 		}
+		inUse, err := e.reachableManifests(ctx, rule.Repository, liveDigestReferences, manifests)
+		if err != nil {
+			return result, err
+		}
 		for _, manifest := range manifests {
-			if liveDigestReferences[manifest.Digest] > 0 {
+			if inUse[manifest.Digest] {
 				continue
 			}
 			decision := retentionDecision{

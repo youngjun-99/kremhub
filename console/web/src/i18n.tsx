@@ -326,7 +326,7 @@ const en = {
   starting: "Starting…",
   gcSchedule: "Garbage collection schedule",
   gcScheduleHint:
-    "The scheduler checks once per minute. Only one GC run is accepted at a time.",
+    "Frees the data of deleted tags. A scheduled run waits until nothing was pushed for an hour.",
   enabled: "Enabled",
   disable: "Disable",
   enable: "Enable",
@@ -840,7 +840,7 @@ const ko: typeof en = {
   starting: "시작 중…",
   gcSchedule: "가비지 컬렉션 일정",
   gcScheduleHint:
-    "스케줄러는 매분 확인합니다. 한 번에 하나의 GC 실행만 허용됩니다.",
+    "삭제된 태그의 데이터를 정리합니다. 예약 실행은 한 시간 동안 push가 없을 때 시작합니다.",
   enabled: "활성",
   disable: "비활성화",
   enable: "활성화",

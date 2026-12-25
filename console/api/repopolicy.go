@@ -87,11 +87,10 @@ func (h *Handler) handleCleanupNow(w http.ResponseWriter, r *http.Request) {
 
 // image is one stored image (digest) with the tags pointing at it.
 type image struct {
-	digest     string
-	tags       []string
-	created    time.Time
-	hasCreated bool
-	isLatest   bool
+	digest   string
+	tags     []string
+	since    time.Time // last push, else build time; zero when unknown
+	isLatest bool
 }
 
 // EnforceRepoLimits deletes the oldest images from repositories that exceed
@@ -162,21 +161,36 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		return 0, nil
 	}
 
+	// The push time the console saw decides what is recent. Images pushed
+	// before it kept track fall back to their build time.
+	states, err := h.store.ListRegistryTagStates(context.Background(), repo)
+	if err != nil {
+		return 0, err
+	}
+	for _, state := range states {
+		if img := byDigest[state.Digest]; img != nil && state.PushedAt != nil && state.PushedAt.After(img.since) {
+			img.since = *state.PushedAt
+		}
+	}
 	images := make([]*image, 0, len(byDigest))
 	for _, img := range byDigest {
-		if mi, err := h.registry.manifest(repo, img.digest); err == nil && mi.Created != nil {
-			img.created = *mi.Created
-			img.hasCreated = true
+		if img.since.IsZero() {
+			if mi, err := h.registry.manifest(repo, img.digest); err == nil && mi.Created != nil {
+				img.since = *mi.Created
+			}
 		}
 		images = append(images, img)
 	}
-	// Oldest first; images without a build time sort last (treated as newest,
-	// so they are protected rather than deleted on missing metadata).
-	sort.SliceStable(images, func(i, j int) bool {
-		if images[i].hasCreated != images[j].hasCreated {
-			return images[i].hasCreated
+	// Oldest first. Images of unknown age sort last and are never deleted.
+	sort.Slice(images, func(i, j int) bool {
+		a, b := images[i], images[j]
+		if a.since.IsZero() != b.since.IsZero() {
+			return b.since.IsZero()
 		}
-		return images[i].created.Before(images[j].created)
+		if !a.since.Equal(b.since) {
+			return a.since.Before(b.since)
+		}
+		return a.digest < b.digest
 	})
 
 	deleted := 0
@@ -185,8 +199,8 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		if remaining <= limit {
 			break
 		}
-		if img.isLatest {
-			continue // never delete what `latest` points at
+		if img.isLatest || img.since.IsZero() {
+			continue // never delete what `latest` points at, nor guess an age
 		}
 		immutable := false
 		for _, tag := range img.tags {
@@ -214,7 +228,7 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		})
 		registryevents.Emit(registryevents.Event{Type: "retention", Repository: repo, Digest: img.digest, Detail: "deleted"})
 		remaining--
-		logrus.Infof("kremhub: retention removed %s@%s (tags %v, limit %d)", repo, img.digest[:19], img.tags, limit)
+		logrus.Infof("kremhub: retention removed %s@%s (tags %v, limit %d)", repo, img.digest, img.tags, limit)
 	}
 	return deleted, nil
 }

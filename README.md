@@ -28,7 +28,8 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 - Folder your builds with path-style names (`alpha/app`, `live/app`) — the console groups
   repositories by their first path segment
 - Image retention: cap how many images each repository keeps (global default + per-repo
-  override) — the oldest are deleted automatically, `latest` is always kept
+  override) — the ones pushed longest ago are deleted automatically, `latest` is always kept;
+  scheduled garbage collection then frees their layers
 - Immutable-tag rules, storage accounting, queued garbage collection, signed webhooks,
   expiring registry secrets, verified backup/restore, and optional queued Trivy scans
 
@@ -355,7 +356,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 - htpasswd 인증은 **제거(deprecated)** — 설정에 남아 있으면 마이그레이션 안내와 함께 기동 실패
 - 경로형 이름(`alpha/app`, `live/app`)으로 빌드를 폴더링 — 콘솔이 첫 경로 세그먼트로 저장소를 그룹핑
 - 이미지 보관 한도: 레포당 최대 이미지 수 지정(전역 기본값 + 레포별 오버라이드) — 초과 시
-  오래된 이미지부터 자동 삭제, `latest`가 가리키는 이미지는 항상 유지
+  push한 지 오래된 이미지부터 자동 삭제, `latest`가 가리키는 이미지는 항상 유지. 레이어는 예약된 GC가 정리
 
 
 ## 구조

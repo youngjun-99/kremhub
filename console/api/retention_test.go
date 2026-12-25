@@ -3,10 +3,12 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +45,8 @@ type fakeRetentionRegistry struct {
 	digests        map[string]string
 	untagged       []string
 	deletedDigests []string
+	indexes        map[string][]string
+	childrenErr    error
 }
 
 func (f *fakeRetentionRegistry) catalog() ([]string, error) { return []string{"release/service"}, nil }
@@ -60,6 +64,9 @@ func (f *fakeRetentionRegistry) untag(_ context.Context, _, tag string) error {
 	f.untagged = append(f.untagged, tag)
 	f.tagList = slices.DeleteFunc(f.tagList, func(candidate string) bool { return candidate == tag })
 	return nil
+}
+func (f *fakeRetentionRegistry) children(_, digest string) ([]string, error) {
+	return f.indexes[digest], f.childrenErr
 }
 func (f *fakeRetentionRegistry) deleteDigest(_, digest string) error {
 	f.deletedDigests = append(f.deletedDigests, digest)
@@ -187,5 +194,162 @@ func TestTagRetentionDryRunImmutabilityAndExecution(t *testing.T) {
 	updatedRule, err := s.GetTagRetentionRule(ctx, rule.ID)
 	if err != nil || updatedRule.LastRunAt == nil {
 		t.Fatalf("retention run timestamp=%+v,%v", updatedRule, err)
+	}
+}
+
+// Platform images are pushed by digest before the index that a tag names, so
+// they are recorded as untagged. Retention must still keep them.
+func TestRetentionKeepsPlatformImagesOfLiveIndexes(t *testing.T) {
+	ctx := context.Background()
+	_, s := testSecretHandler(t)
+	repository := "release/service"
+	registry := &fakeRetentionRegistry{
+		tagList: []string{"live"},
+		digests: map[string]string{"live": "sha256:live"},
+		indexes: map[string][]string{
+			"sha256:live":   {"sha256:live-amd64", "sha256:live-nested"},
+			"sha256:recent": {"sha256:recent-amd64"},
+			"sha256:gone":   {"sha256:gone-amd64"},
+			// an index may hold another index
+			"sha256:live-nested": {"sha256:live-arm64"},
+		},
+	}
+	engine := newRetentionEngine(s, registry)
+	rule := &store.TagRetentionRule{Repository: repository, UntaggedDays: 7}
+	if err := s.CreateTagRetentionRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	old := now.AddDate(0, 0, -30)
+	for _, digest := range []string{"live-amd64", "live-arm64", "live-nested", "recent-amd64", "gone-amd64", "gone"} {
+		if err := s.RecordManifestPush(ctx, repository, "", "sha256:"+digest, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RecordManifestPush(ctx, repository, "live", "sha256:live", old); err != nil {
+		t.Fatal(err)
+	}
+	// lost its tag a day ago: still inside the waiting period, children too
+	if err := s.RecordManifestPush(ctx, repository, "", "sha256:recent", now.AddDate(0, 0, -1)); err != nil {
+		t.Fatal(err)
+	}
+
+	registry.childrenErr = fmt.Errorf("registry unavailable")
+	if _, err := engine.runRule(ctx, rule, false, "admin"); err == nil || len(registry.deletedDigests) != 0 {
+		t.Fatalf("deleted %v without knowing what is in use (err=%v)", registry.deletedDigests, err)
+	}
+	registry.childrenErr = nil
+	if _, err := engine.runRule(ctx, rule, false, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(registry.deletedDigests)
+	if want := []string{"sha256:gone", "sha256:gone-amd64"}; !slices.Equal(registry.deletedDigests, want) {
+		t.Fatalf("deleted %v, want %v", registry.deletedDigests, want)
+	}
+}
+
+// fakeIndexRegistry serves repository "app" with one multi-platform image per tag.
+func fakeIndexRegistry(t *testing.T, created map[string]string) (*registryClient, *[]string) {
+	t.Helper()
+	deleted := &[]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ref := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		tag := strings.TrimPrefix(ref, "sha256:")
+		tag = strings.TrimPrefix(strings.TrimPrefix(tag, "child-"), "config-")
+		switch {
+		case r.URL.Path == "/v2/_catalog":
+			fmt.Fprint(w, `{"repositories":["app"]}`)
+		case strings.HasSuffix(r.URL.Path, "/tags/list"):
+			tags := []string{}
+			for name := range created {
+				tags = append(tags, name)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"name": "app", "tags": tags})
+		case r.Method == http.MethodDelete:
+			*deleted = append(*deleted, tag)
+			delete(created, tag)
+			w.WriteHeader(http.StatusAccepted)
+		case strings.HasPrefix(ref, "sha256:child-"):
+			fmt.Fprintf(w, `{"config":{"digest":"sha256:config-%s","size":1},"layers":[]}`, tag)
+		case strings.HasPrefix(ref, "sha256:config-"):
+			if created[tag] == "" {
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			fmt.Fprintf(w, `{"created":%q}`, created[tag])
+		default:
+			w.Header().Set("Docker-Content-Digest", "sha256:"+tag)
+			if r.Method != http.MethodHead {
+				fmt.Fprintf(w, `{"manifests":[{"digest":"sha256:attestation","platform":{"os":"unknown","architecture":"unknown"}},{"digest":"sha256:child-%s","platform":{"os":"linux","architecture":"amd64"}}]}`, tag)
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return &registryClient{base: server.URL, http: server.Client()}, deleted
+}
+
+func TestImageLimitDeletesOldestIndexes(t *testing.T) {
+	ctx := context.Background()
+	h, s := testSecretHandler(t)
+	if err := s.SetSetting(ctx, store.SettingRepoMaxImages, "3"); err != nil {
+		t.Fatal(err)
+	}
+	created := map[string]string{
+		"image-v1": "2026-01-01T00:00:00Z", "image-v2": "2026-01-02T00:00:00Z", "image-v3": "2026-01-03T00:00:00Z",
+		"image-v4": "2026-01-04T00:00:00Z", "image-v5": "2026-01-05T00:00:00Z", "image-v6": "2026-01-06T00:00:00Z",
+	}
+	registry, deleted := fakeIndexRegistry(t, created)
+	h.registry = registry
+	// v1 was pushed again after everything else, so it is recent.
+	if err := s.RecordManifestPush(ctx, "app", "image-v1", "sha256:image-v1", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := h.EnforceRepoLimits(ctx); err != nil || n != 3 {
+		t.Fatalf("deleted %d, %v", n, err)
+	}
+	if want := []string{"image-v2", "image-v3", "image-v4"}; !slices.Equal(*deleted, want) {
+		t.Fatalf("deleted %v, want %v", *deleted, want)
+	}
+}
+
+func TestImageLimitNeverGuessesAnAge(t *testing.T) {
+	ctx := context.Background()
+	h, s := testSecretHandler(t)
+	if err := s.SetSetting(ctx, store.SettingRepoMaxImages, "1"); err != nil {
+		t.Fatal(err)
+	}
+	registry, deleted := fakeIndexRegistry(t, map[string]string{"a": "", "b": "", "c": "2026-01-01T00:00:00Z"})
+	h.registry = registry
+	if _, err := h.EnforceRepoLimits(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"c"}; !slices.Equal(*deleted, want) {
+		t.Fatalf("deleted %v, want %v", *deleted, want)
+	}
+}
+
+func TestGCLeavesUntaggedManifestsToARetentionRule(t *testing.T) {
+	ctx := context.Background()
+	_, s := testSecretHandler(t)
+	jobs := &maintenanceJobs{store: s}
+	if !jobs.collectsUntagged(ctx) {
+		t.Fatal("GC keeps what no tag reaches")
+	}
+	rule := &store.TagRetentionRule{Repository: "app", UntaggedDays: 7}
+	if err := s.CreateTagRetentionRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	if !jobs.collectsUntagged(ctx) {
+		t.Fatal("a disabled rule changed GC")
+	}
+	if err := s.MarkTagRetentionRulePreviewed(ctx, rule.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	rule.Enabled = true
+	if err := s.UpdateTagRetentionRule(ctx, rule); err != nil {
+		t.Fatal(err)
+	}
+	if jobs.collectsUntagged(ctx) {
+		t.Fatal("GC ignores the waiting period of an enabled rule")
 	}
 }

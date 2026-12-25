@@ -165,8 +165,19 @@ Set `KREMHUB_GC_CONFIG` to the registry YAML path. Dry runs need only
 `{"dryRun":true}`. Destructive runs and destructive schedules require
 `"confirm":"DELETE_UNREFERENCED_BLOBS"`. Only one run is accepted at a time.
 Destructive GC fails closed when filesystem storage is unavailable or any
-`_uploads` entry was touched during the one-hour safety window. Stop writes for
-the strongest upstream GC safety guarantee.
+`_uploads` directory was touched during the one-hour safety window, which also
+covers a push that just ended. A destructive schedule waits for a quiet hour
+instead of recording a failed run. Stop writes for the strongest upstream GC
+safety guarantee.
+
+GC also removes manifests that no tag reaches, directly or through an image
+index, so deleting a tag frees the platform images behind it. Images pulled
+only by digest need a tag to survive. While an enabled tag retention rule has a
+waiting period for untagged manifests, GC leaves untagged manifests to it.
+
+After a destructive run Kremhub empties the in-memory blob descriptor cache.
+With `blobdescriptor: redis`, flush that cache yourself after GC: a stale entry
+lets a push skip a layer that no longer exists.
 
 ## Backup and restore
 
