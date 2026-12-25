@@ -229,8 +229,8 @@ func TestMySQLSchemaCollationAndKeyLimits(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 21 {
-		t.Fatalf("MySQL schema has %d tables, want 21", tables)
+	if tables != 22 {
+		t.Fatalf("MySQL schema has %d tables, want 22", tables)
 	}
 
 	// Tags differ by case and must not collide (MySQL's default collation
