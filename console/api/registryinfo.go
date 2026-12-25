@@ -12,7 +12,7 @@ import (
 // operators (docker login/pull/push targets). Set it when clients reach the
 // registry through a different host or port than the one it listens on, e.g.
 // behind a reverse proxy.
-const EnvRegistryHost = "KREMHUB_REGISTRY_HOST"
+const EnvRegistryHost = "KREMISTRY_REGISTRY_HOST"
 
 // registryListenPort is the port of the registry's own listener
 // (config.http.addr), defaulting to 5000 like the loopback client.
@@ -25,7 +25,7 @@ func registryListenPort(addr string) string {
 }
 
 // publicRegistryHost is the host[:port] clients use for the registry.
-// KREMHUB_REGISTRY_HOST wins; otherwise it is the hostname the operator used to
+// KREMISTRY_REGISTRY_HOST wins; otherwise it is the hostname the operator used to
 // reach the console plus the registry's listen port. The port is dropped only
 // for a TLS registry on 443, where docker would add nothing.
 func (h *Handler) publicRegistryHost(r *http.Request) string {

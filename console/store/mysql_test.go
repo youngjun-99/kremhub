@@ -22,8 +22,8 @@ import (
 // store test against a fresh MySQL database of its own instead of SQLite,
 // and the MySQL-only tests below stop skipping:
 //
-//	KREMHUB_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql go test ./console/store/
-const EnvMySQLAdminURL = "KREMHUB_TEST_MYSQL_ADMIN_URL"
+//	KREMISTRY_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql go test ./console/store/
+const EnvMySQLAdminURL = "KREMISTRY_TEST_MYSQL_ADMIN_URL"
 
 // freshMySQLURL creates an empty database on the EnvMySQLAdminURL server,
 // drops it when the test ends, and returns a URL for it.
@@ -47,7 +47,7 @@ func freshMySQLURL(t testing.TB) string {
 	if _, err := rand.Read(suffix); err != nil {
 		t.Fatal(err)
 	}
-	name := "kremhub_test_" + hex.EncodeToString(suffix)
+	name := "kremistry_test_" + hex.EncodeToString(suffix)
 	if _, err := db.Exec("CREATE DATABASE " + name); err != nil {
 		db.Close()
 		t.Fatalf("create MySQL test database: %v", err)
@@ -101,11 +101,11 @@ func TestDialectForURL(t *testing.T) {
 		url  string
 		want Dialect
 	}{
-		{"mysql://u:p@db:3306/kremhub", MySQL},
-		{"MySQL://u:p@db/kremhub", MySQL},
-		{"postgres://u:p@db/kremhub", Postgres},
-		{"postgresql://u:p@db/kremhub", Postgres},
-		{"host=db user=u dbname=kremhub", Postgres},
+		{"mysql://u:p@db:3306/kremistry", MySQL},
+		{"MySQL://u:p@db/kremistry", MySQL},
+		{"postgres://u:p@db/kremistry", Postgres},
+		{"postgresql://u:p@db/kremistry", Postgres},
+		{"host=db user=u dbname=kremistry", Postgres},
 	} {
 		if got := DialectForURL(tc.url); got != tc.want {
 			t.Errorf("DialectForURL(%q)=%s want %s", tc.url, got, tc.want)
@@ -114,11 +114,11 @@ func TestDialectForURL(t *testing.T) {
 }
 
 func TestMySQLConfig(t *testing.T) {
-	cfg, err := MySQLConfig("mysql://dot%40gan:p%2Fw%3Ad@db.internal/kremhub?tls=skip-verify&timeout=5s&parseTime=false&innodb_lock_wait_timeout=7")
+	cfg, err := MySQLConfig("mysql://dot%40gan:p%2Fw%3Ad@db.internal/kremistry?tls=skip-verify&timeout=5s&parseTime=false&innodb_lock_wait_timeout=7")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.User != "dot@gan" || cfg.Passwd != "p/w:d" || cfg.Addr != "db.internal:3306" || cfg.DBName != "kremhub" || cfg.Net != "tcp" {
+	if cfg.User != "dot@gan" || cfg.Passwd != "p/w:d" || cfg.Addr != "db.internal:3306" || cfg.DBName != "kremistry" || cfg.Net != "tcp" {
 		t.Fatalf("connection fields = %+v", cfg)
 	}
 	if cfg.TLSConfig != "skip-verify" || cfg.Timeout != 5*time.Second {
@@ -132,12 +132,12 @@ func TestMySQLConfig(t *testing.T) {
 		t.Fatalf("session variables = %v", cfg.Params)
 	}
 	for _, bad := range []string{
-		"postgres://u:p@db/kremhub",
+		"postgres://u:p@db/kremistry",
 		"mysql://u:secret@db",
 		"mysql://u:secret@db/a/b",
-		"mysql://u:secret@/kremhub",
-		"mysql://u:secret@db/kremhub?tls=no-such-config",
-		"mysql://u:secret@db:port/kremhub",
+		"mysql://u:secret@/kremistry",
+		"mysql://u:secret@db/kremistry?tls=no-such-config",
+		"mysql://u:secret@db:port/kremistry",
 	} {
 		_, err := MySQLConfig(bad)
 		if err == nil {
@@ -305,7 +305,7 @@ func TestMySQLTimestampsRoundTripInUTC(t *testing.T) {
 	}
 }
 
-// TestMySQLConcurrentPushesToOneRepository stands in for several kremhub
+// TestMySQLConcurrentPushesToOneRepository stands in for several kremistry
 // processes sharing one database, each recording a push to the same
 // repository at once. InnoDB aborts some of these transactions as
 // deadlocks, and retryConflicts has to absorb that.

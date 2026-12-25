@@ -1,15 +1,15 @@
-# kremhub with MySQL as the console database instead of PostgreSQL.
+# kremistry with MySQL as the console database instead of PostgreSQL.
 #
 #   ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml up --build -d
 #
 # Needs MySQL 8.0.19 or later; 8.4 LTS is what this file runs. The console
-# creates its tables on first start. Give kremhub a database of its own:
-# kremhub-backup dumps every table in it and refuses views or triggers.
+# creates its tables on first start. Give kremistry a database of its own:
+# kremistry-backup dumps every table in it and refuses views or triggers.
 services:
   registry:
     build: .
-    image: kremhub:local
-    container_name: kremhub
+    image: kremistry:local
+    container_name: kremistry
     restart: unless-stopped
     ports:
       - "5000:5000"   # registry API (docker login/push/pull)
@@ -17,10 +17,10 @@ services:
     environment:
       # mysql:// selects MySQL. Driver options go in the query string,
       # e.g. ?tls=true for a server that requires TLS.
-      KREMHUB_DATABASE_URL: mysql://kremhub:${MYSQL_PASSWORD:-kremhub}@mysql:3306/kremhub
+      KREMISTRY_DATABASE_URL: mysql://kremistry:${MYSQL_PASSWORD:-kremistry}@mysql:3306/kremistry
       # 최초 기동 시 콘솔 관리자 계정. 이후에는 무시된다.
-      KREMHUB_ADMIN_USER: ${ADMIN_USER:-admin}
-      KREMHUB_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      KREMISTRY_ADMIN_USER: ${ADMIN_USER:-admin}
+      KREMISTRY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - registry-data:/var/lib/registry
     depends_on:
@@ -29,13 +29,13 @@ services:
 
   mysql:
     image: mysql:8.4
-    container_name: kremhub-db
+    container_name: kremistry-db
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: kremhub
-      MYSQL_USER: kremhub
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-kremhub}
-      # kremhub only needs its own user. The root password is random and
+      MYSQL_DATABASE: kremistry
+      MYSQL_USER: kremistry
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-kremistry}
+      # kremistry only needs its own user. The root password is random and
       # printed once to this container's log.
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
     volumes:
@@ -43,7 +43,7 @@ services:
     healthcheck:
       # 127.0.0.1 skips the socket-only server the image runs while it
       # initializes, so this passes only once the real server is up.
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u kremhub -p\"$$MYSQL_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u kremistry -p\"$$MYSQL_PASSWORD\" --silent"]
       interval: 5s
       timeout: 3s
       retries: 30

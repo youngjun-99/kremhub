@@ -12,7 +12,7 @@ import (
 
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
-	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
+	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
 )
 
 // usernamePattern matches what `docker login` and GitHub Actions secrets can
@@ -224,7 +224,7 @@ func (h *Handler) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 		cred.ExpiresAt = req.ExpiresAt
 	}
 	// Old secret must stop working immediately, not after the cache TTL.
-	kremhubauth.Invalidate(cred.Username)
+	kremistryauth.Invalidate(cred.Username)
 	h.auditMutation(r, "secret_rotate", cred.ID)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -247,7 +247,7 @@ func (h *Handler) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	kremhubauth.Invalidate(cred.Username)
+	kremistryauth.Invalidate(cred.Username)
 	h.auditMutation(r, "secret_delete", cred.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -299,7 +299,7 @@ func (h *Handler) handleUpdateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	// Permissions are cached in the auth verify cache — flush so the change
 	// applies to the next docker request, not after the TTL.
-	kremhubauth.Invalidate(cred.Username)
+	kremistryauth.Invalidate(cred.Username)
 	h.auditMutation(r, "secret_update", cred.ID)
 
 	updated, err := h.store.GetCredential(r.Context(), cred.ID)

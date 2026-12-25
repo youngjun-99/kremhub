@@ -24,6 +24,8 @@ type userView struct {
 	MustChangePassword bool       `json:"mustChangePassword"`
 	CreatedAt          time.Time  `json:"createdAt"`
 	PasswordChangedAt  time.Time  `json:"passwordChangedAt"`
+	SSO                bool       `json:"sso"`
+	HasPassword        bool       `json:"hasPassword"`
 }
 
 func toUserView(u *store.ConsoleUser) userView {
@@ -36,6 +38,8 @@ func toUserView(u *store.ConsoleUser) userView {
 		MustChangePassword: u.MustChangePassword,
 		CreatedAt:          u.CreatedAt,
 		PasswordChangedAt:  u.PasswordChangedAt,
+		SSO:                u.SSO,
+		HasPassword:        u.PasswordHash != "",
 	}
 }
 

@@ -1,6 +1,6 @@
-// Package store provides the persistence layer for the kremhub console and
-// the kremhub auth backend. It speaks PostgreSQL or MySQL when
-// KREMHUB_DATABASE_URL is set (a mysql:// URL selects MySQL) and falls back to
+// Package store provides the persistence layer for the kremistry console and
+// the kremistry auth backend. It speaks PostgreSQL or MySQL when
+// KREMISTRY_DATABASE_URL is set (a mysql:// URL selects MySQL) and falls back to
 // a local SQLite file otherwise, so a docker-compose without a database
 // server still works out of the box.
 package store
@@ -38,11 +38,11 @@ const (
 	// EnvDatabaseURL selects a database server when set: MySQL for a
 	// mysql://user:pw@host:3306/db URL, PostgreSQL for anything else
 	// (e.g. postgres://user:pw@host/db).
-	// The KREMHUB_ prefix is deliberate: REGISTRY_* env vars are consumed by the
+	// The KREMISTRY_ prefix is deliberate: REGISTRY_* env vars are consumed by the
 	// distribution configuration parser and would log noisy warnings.
-	EnvDatabaseURL = "KREMHUB_DATABASE_URL"
+	EnvDatabaseURL = "KREMISTRY_DATABASE_URL"
 	// EnvSQLitePath overrides the sqlite fallback location.
-	EnvSQLitePath = "KREMHUB_SQLITE_PATH"
+	EnvSQLitePath = "KREMISTRY_SQLITE_PATH"
 
 	defaultSQLitePath = "/var/lib/registry/console.db"
 )
@@ -61,7 +61,7 @@ var (
 )
 
 // Default returns the process-wide store, opening it (and running migrations)
-// on first use based on KREMHUB_DATABASE_URL / KREMHUB_SQLITE_PATH.
+// on first use based on KREMISTRY_DATABASE_URL / KREMISTRY_SQLITE_PATH.
 func Default() (*Store, error) {
 	defaultOnce.Do(func() {
 		if url := legacyenv.Getenv(EnvDatabaseURL); url != "" {
@@ -77,7 +77,7 @@ func Default() (*Store, error) {
 	return defaultStore, defaultErr
 }
 
-// DialectForURL reports which server dialect a KREMHUB_DATABASE_URL value
+// DialectForURL reports which server dialect a KREMISTRY_DATABASE_URL value
 // selects: MySQL for a mysql:// URL, PostgreSQL for anything else, which keeps
 // every value accepted before MySQL support (including libpq keyword DSNs).
 func DialectForURL(databaseURL string) Dialect {

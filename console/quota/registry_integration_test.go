@@ -21,10 +21,10 @@ import (
 )
 
 func TestRegistryRejectsOverQuotaBlobCommitWithDenied(t *testing.T) {
-	dsn := os.Getenv("KREMHUB_TEST_QUOTA_REGISTRY_DATABASE_URL")
-	binary := os.Getenv("KREMHUB_TEST_REGISTRY_BINARY")
+	dsn := os.Getenv("KREMISTRY_TEST_QUOTA_REGISTRY_DATABASE_URL")
+	binary := os.Getenv("KREMISTRY_TEST_REGISTRY_BINARY")
 	if dsn == "" || binary == "" {
-		t.Skip("KREMHUB_TEST_QUOTA_REGISTRY_DATABASE_URL and KREMHUB_TEST_REGISTRY_BINARY are required")
+		t.Skip("KREMISTRY_TEST_QUOTA_REGISTRY_DATABASE_URL and KREMISTRY_TEST_REGISTRY_BINARY are required")
 	}
 	ctx := context.Background()
 	s, err := store.Open(ctx, store.Postgres, dsn)
@@ -72,8 +72,8 @@ func TestRegistryRejectsOverQuotaBlobCommitWithDenied(t *testing.T) {
 	command := exec.Command(binary, "serve", filepath.Join(root, "cmd", "registry", "config-dev.yml"))
 	command.Dir = root
 	command.Env = append(os.Environ(),
-		"KREMHUB_DATABASE_URL="+dsn,
-		"KREMHUB_CONSOLE_ADDR="+consoleAddress,
+		"KREMISTRY_DATABASE_URL="+dsn,
+		"KREMISTRY_CONSOLE_ADDR="+consoleAddress,
 		"REGISTRY_HTTP_ADDR="+registryAddress,
 		"REGISTRY_HTTP_DEBUG_ADDR="+debugAddress,
 		"REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY="+t.TempDir(),

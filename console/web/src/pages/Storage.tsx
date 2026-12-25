@@ -16,6 +16,7 @@ import {
   type StorageUsage,
 } from "../api";
 import { layoutBays } from "../bays";
+import { assignSymbols } from "../elements";
 import { useLang } from "../i18n";
 import { linkClick, repoPath } from "../route";
 import {
@@ -46,6 +47,7 @@ function FloorPlan({ usage }: { usage: Array<{ name: string; size: number }> }) 
   const { t } = useLang();
   const wide = useMediaQuery("(min-width: 768px)");
   const floor = wide ? { w: 1000, h: 320 } : { w: 340, h: 380 };
+  const symbols = useMemo(() => assignSymbols(usage.map((row) => row.name)), [usage]);
   const bays = useMemo(() => {
     const rows = usage.filter((row) => row.size > 0);
     const shown = rows.slice(0, MAX_BAYS);
@@ -68,6 +70,11 @@ function FloorPlan({ usage }: { usage: Array<{ name: string; size: number }> }) 
         const fits = w > (wide ? 84 : 72) && h > 44;
         const content = fits && (
           <>
+            {item.link && w > (wide ? 110 : 96) && h > 96 && (
+              <span className="element-symbol block" aria-hidden="true">
+                {symbols.get(item.name)}
+              </span>
+            )}
             <span className="ident block truncate">{item.name}</span>
             <span className="tabular block truncate text-[13px]">{formatBytes(item.size)}</span>
           </>

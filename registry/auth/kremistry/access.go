@@ -1,11 +1,11 @@
-// Package kremhub is a basic-auth access controller backed by the console
+// Package kremistry is a basic-auth access controller backed by the console
 // database (postgres or sqlite via console/store). It replaces the deprecated
 // htpasswd backend: credentials are managed in the console UI and take effect
 // immediately, without registry restarts or file reloads.
 //
 // This authentication method MUST be used under TLS, as a simple token-replay
 // attack is possible.
-package kremhub
+package kremistry
 
 import (
 	"context"
@@ -29,7 +29,7 @@ import (
 
 func init() {
 	// "dotgan" is the name configs used before the project was renamed.
-	for _, name := range []string{"kremhub", "dotgan"} {
+	for _, name := range []string{"kremistry", "dotgan"} {
 		if err := auth.Register(name, auth.InitFunc(newAccessController)); err != nil {
 			logrus.Errorf("failed to register %s auth: %v", name, err)
 		}
@@ -37,8 +37,8 @@ func init() {
 	// htpasswd is removed in this fork. Registering a failing stub turns an
 	// unhelpful "no access controller registered" into a migration hint.
 	if err := auth.Register("htpasswd", auth.InitFunc(func(map[string]any) (auth.AccessController, error) {
-		return nil, fmt.Errorf("htpasswd auth is deprecated in kremhub-registry: " +
-			"switch config to `auth: kremhub: {realm: ...}` and manage secrets in the console UI")
+		return nil, fmt.Errorf("htpasswd auth is deprecated in kremistry-registry: " +
+			"switch config to `auth: kremistry: {realm: ...}` and manage secrets in the console UI")
 	})); err != nil {
 		logrus.Errorf("failed to register htpasswd deprecation stub: %v", err)
 	}
@@ -95,17 +95,17 @@ var _ auth.AccessController = &accessController{}
 func newAccessController(options map[string]any) (auth.AccessController, error) {
 	realm, present := options["realm"]
 	if _, ok := realm.(string); !present || !ok {
-		return nil, fmt.Errorf(`"realm" must be set for kremhub access controller`)
+		return nil, fmt.Errorf(`"realm" must be set for kremistry access controller`)
 	}
 
 	s, err := store.Default()
 	if err != nil {
-		return nil, fmt.Errorf("kremhub access controller: %w", err)
+		return nil, fmt.Errorf("kremistry access controller: %w", err)
 	}
 
 	proxies, err := trustedProxies()
 	if err != nil {
-		return nil, fmt.Errorf("kremhub access controller: %w", err)
+		return nil, fmt.Errorf("kremistry access controller: %w", err)
 	}
 
 	return &accessController{
@@ -188,12 +188,12 @@ func (ac *accessController) authorizeTrustedIP(req *http.Request, accessRecords 
 	}
 	addr, err := resolveClientIP(req, ac.proxies)
 	if err != nil {
-		dcontext.GetLogger(req.Context()).Debugf("kremhub: trusted ip check skipped: %v", err)
+		dcontext.GetLogger(req.Context()).Debugf("kremistry: trusted ip check skipped: %v", err)
 		return nil
 	}
 	trusted, err := ac.store.IsTrustedPushIP(req.Context(), addr)
 	if err != nil {
-		dcontext.GetLogger(req.Context()).Warnf("kremhub: trusted ip lookup: %v", err)
+		dcontext.GetLogger(req.Context()).Warnf("kremistry: trusted ip lookup: %v", err)
 		return nil
 	}
 	if !trusted {
@@ -273,7 +273,7 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		if err == store.ErrNotFound {
 			return ac.authenticateOperator(ctx, username, password)
 		}
-		return perm{}, fmt.Errorf("kremhub: credential lookup: %w", err)
+		return perm{}, fmt.Errorf("kremistry: credential lookup: %w", err)
 	}
 	if cred.Disabled() || cred.Expired(time.Now().UTC()) {
 		if cred.CredentialType == "robot" && cred.Expired(time.Now().UTC()) && ac.activity.shouldLog(username, "robot_expired", "") {
@@ -306,7 +306,7 @@ func (ac *accessController) authenticate(ctx context.Context, username, password
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := ac.store.TouchCredentialLastUsed(ctx, username, time.Now().UTC()); err != nil {
-			dcontext.GetLogger(ctx).Warnf("kremhub: touch last_used_at for %q: %v", username, err)
+			dcontext.GetLogger(ctx).Warnf("kremistry: touch last_used_at for %q: %v", username, err)
 		}
 	}()
 
@@ -320,7 +320,7 @@ func (ac *accessController) authenticateOperator(ctx context.Context, username, 
 			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 			return perm{}, auth.ErrAuthenticationFailure
 		}
-		return perm{}, fmt.Errorf("kremhub: operator lookup: %w", err)
+		return perm{}, fmt.Errorf("kremistry: operator lookup: %w", err)
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
 		return perm{}, auth.ErrAuthenticationFailure
@@ -339,7 +339,7 @@ func (ac *accessController) authenticateOperator(ctx context.Context, username, 
 // dummyHash is compared against when the user is unknown, so response timing
 // does not reveal whether a username exists.
 var dummyHash = func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("kremhub-dummy-password"), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte("kremistry-dummy-password"), bcrypt.DefaultCost)
 	if err != nil {
 		panic(err)
 	}

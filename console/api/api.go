@@ -1,4 +1,4 @@
-// Package api implements the kremhub console REST API mounted next to the
+// Package api implements the kremistry console REST API mounted next to the
 // registry's /v2/ endpoints.
 package api
 
@@ -13,11 +13,11 @@ import (
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/internal/legacyenv"
-	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
+	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
 )
 
 // CookieName carries the console session JWT.
-const CookieName = "kremhub_console"
+const CookieName = "kremistry_console"
 
 // Handler bundles the console API dependencies.
 type Handler struct {
@@ -35,6 +35,7 @@ type Handler struct {
 	quotas       *quotaManager
 	webhooks     *webhookManager
 	scans        *scanManager
+	oidc         *oidcAuth // nil when single sign-on is off
 	routeSpecs   []routeSpec
 }
 
@@ -54,11 +55,12 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	h.quotas = newQuotaManager(s, h.registry)
 	h.jobs = newMaintenanceJobs(s, storageRoot, h.retention, h.quotas)
 	h.webhooks = newWebhookManager(s)
-	systemUsername, systemPassword := kremhubauth.SystemCredential()
+	h.oidc = newOIDCAuth(sm)
+	systemUsername, systemPassword := kremistryauth.SystemCredential()
 	h.scans = newScanManager(s, trivyRunner{
-		path: legacyenv.Getenv("KREMHUB_TRIVY_PATH"), registry: legacyenv.Getenv("KREMHUB_SCAN_REGISTRY"),
+		path: legacyenv.Getenv("KREMISTRY_TRIVY_PATH"), registry: legacyenv.Getenv("KREMISTRY_SCAN_REGISTRY"),
 		username: systemUsername, password: systemPassword,
-		insecure: strings.EqualFold(legacyenv.Getenv("KREMHUB_TRIVY_INSECURE"), "true"),
+		insecure: strings.EqualFold(legacyenv.Getenv("KREMISTRY_TRIVY_INSECURE"), "true"),
 	})
 
 	mux := http.NewServeMux()
@@ -68,6 +70,11 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 		handler http.HandlerFunc
 	}{
 		{routeSpec{Pattern: "POST /api/auth/login", Public: true}, h.handleLogin},
+		{routeSpec{Pattern: "GET /api/auth/methods", Public: true}, h.handleAuthMethods},
+		{routeSpec{Pattern: "GET " + oidcLoginPath, Public: true}, h.handleOIDCLogin},
+		{routeSpec{Pattern: "GET " + oidcCallbackPath, Public: true}, h.handleOIDCCallback},
+		{routeSpec{Pattern: "POST /api/auth/oidc/link", Roles: allOperators()}, h.handleOIDCLink},
+		{routeSpec{Pattern: "DELETE /api/auth/oidc/link", Roles: allOperators()}, h.handleOIDCUnlink},
 		{routeSpec{Pattern: "POST /api/auth/logout", Roles: allOperators()}, h.handleLogout},
 		{routeSpec{Pattern: "GET /api/auth/me", Roles: allOperators()}, h.handleMe},
 		{routeSpec{Pattern: "GET /api/secrets", Roles: developers()}, h.handleListSecrets},

@@ -6,11 +6,10 @@ import {
   SideNavItem,
   SideNavSection,
 } from "@astryxdesign/core/SideNav";
-import { Theme } from "@astryxdesign/core/theme";
 import { CircleUserRound } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type User } from "./api";
-import { KremhubMark } from "./brand";
+import { KremistryMark } from "./brand";
 import { LangToggle, useLang } from "./i18n";
 import { navForRole, pageFor, type NavPage } from "./nav";
 import { AccountModal } from "./pages/AccountModal";
@@ -18,9 +17,9 @@ import { ForcePasswordChange } from "./pages/ForcePasswordChange";
 import { Login } from "./pages/Login";
 import { Repositories } from "./pages/Repositories";
 import { useSegments } from "./route";
+import { ssoResult } from "./sso";
 import { ThemeToggle } from "./theme";
-import { kremhubTheme } from "./theme/kremhubTheme";
-import { ICON, Loading, Status } from "./ui";
+import { ErrorLine, ICON, Loading, Notice, Status } from "./ui";
 
 // Each page is its own chunk, so signing in does not download all of them.
 const Backup = lazy(() => import("./pages/Backup").then((m) => ({ default: m.Backup })));
@@ -76,10 +75,8 @@ function Rail({
       ?.scrollIntoView({ block: "nearest" });
   }, [active.id]);
   return (
-    // graphite in both modes, like the field on the Kremer homepage
-    <Theme theme={kremhubTheme} mode="dark">
       <SideNav
-        header={<SideNavHeading heading="Kremhub" icon={<KremhubMark size={26} />} headingHref="/" />}
+        header={<SideNavHeading heading="Kremistry" icon={<KremistryMark size={28} />} headingHref="/" />}
         footer={
           <div className="flex flex-col gap-2 border-t border-border pt-3">
             <div className="flex items-center gap-1">
@@ -112,7 +109,7 @@ function Rail({
               {version && <span className="tabular">v{version}</span>}
               <a
                 className="underline-offset-4 hover:underline"
-                href="https://github.com/youngjun-99/kremhub"
+                href="https://github.com/youngjun-99/kremistry"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -120,7 +117,7 @@ function Rail({
               </a>
               <a
                 className="underline-offset-4 hover:underline"
-                href="https://hub.docker.com/r/nyj5979/kremhub"
+                href="https://hub.docker.com/r/nyj5979/kremistry"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -145,7 +142,6 @@ function Rail({
           </SideNavSection>
         ))}
       </SideNav>
-    </Theme>
   );
 }
 
@@ -191,9 +187,17 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const healthy = useHealth();
+  // the result of connecting single sign-on, read once from the URL
+  const [sso, setSso] = useState(() => ssoResult(window.location.search));
 
   // following a link closes the drawer on a phone
   useEffect(() => setNavOpen(false), [path]);
+  useEffect(() => {
+    if (!sso || user === null || user === "loading") return;
+    if (new URLSearchParams(window.location.search).has("sso")) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [sso, user]);
 
   const refreshMe = useCallback(() => {
     api
@@ -217,7 +221,7 @@ export default function App() {
   const page = user && user !== "loading" ? pageFor(segments, user.role) : null;
   const title = page ? t(page.label) : "";
   useEffect(() => {
-    document.title = title ? `${title} · Kremhub` : "Kremhub";
+    document.title = title ? `${title} · Kremistry` : "Kremistry";
   }, [title]);
 
   if (user === "loading") {
@@ -227,7 +231,10 @@ export default function App() {
       </div>
     );
   }
-  if (user === null) return <Login onLogin={(u) => setUser(u)} />;
+  if (user === null) return <Login onLogin={(u) => {
+    setSso(null); // the sign-in page has shown it
+    setUser(u);
+  }} />;
   // Bootstrap admin/admin (or any flagged account) must set a new password
   // before anything else is reachable.
   if (user.mustChangePassword) return <ForcePasswordChange user={user} onDone={refreshMe} />;
@@ -251,6 +258,11 @@ export default function App() {
         />
       }
     >
+      {sso && (
+        <div className="page-notice">
+          {sso.ok ? <Notice>{t(sso.message)}</Notice> : <ErrorLine error={t(sso.message)} />}
+        </div>
+      )}
       <Suspense fallback={<Loading />}>
         <PageContent
           key={page!.id}

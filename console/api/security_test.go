@@ -78,10 +78,14 @@ func TestConsoleEndpointRoleMatrixDefaultDeny(t *testing.T) {
 		{"GET /api/webhooks", admins()}, {"POST /api/webhooks", admins()}, {"PUT /api/webhooks/{id}", admins()}, {"DELETE /api/webhooks/{id}", admins()}, {"POST /api/webhooks/{id}/rotate", admins()}, {"GET /api/webhooks/{id}/deliveries", admins()},
 		{"POST /api/scans", developers()}, {"GET /api/scans", allOperators()}, {"GET /api/scans/{id}", allOperators()}, {"GET /api/scan-settings", allOperators()}, {"PUT /api/scan-settings", admins()},
 		{"GET /api/tags", allOperators()}, {"GET /api/manifest", allOperators()}, {"DELETE /api/manifest", admins()},
+		{"POST /api/auth/oidc/link", allOperators()}, {"DELETE /api/auth/oidc/link", allOperators()},
 	}
 	registered := make(map[string]routeSpec, len(h.routeSpecs))
 	public := map[string]bool{
-		"POST /api/auth/login": true,
+		"POST /api/auth/login":        true,
+		"GET /api/auth/methods":       true,
+		"GET /api/auth/oidc/login":    true,
+		"GET /api/auth/oidc/callback": true,
 	}
 	for _, spec := range h.routeSpecs {
 		if _, duplicate := registered[spec.Pattern]; duplicate {

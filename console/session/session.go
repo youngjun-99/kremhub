@@ -6,7 +6,9 @@ package session
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -25,7 +27,7 @@ const (
 	// EnvJWTSecret overrides the signing secret. When unset, a secret is
 	// generated on first boot and persisted in console_setting so sessions
 	// survive restarts.
-	EnvJWTSecret = "KREMHUB_JWT_SECRET"
+	EnvJWTSecret = "KREMISTRY_JWT_SECRET"
 
 	settingJWTSecret = "jwt_secret"
 
@@ -145,6 +147,12 @@ func (m *Manager) Login(ctx context.Context, username, password, userAgent, ip s
 		return nil, "", ErrUnauthorized
 	}
 
+	return m.Open(ctx, user, userAgent, ip)
+}
+
+// Open starts a session for a user who has already proved who they are, by
+// password or through the single sign-on provider.
+func (m *Manager) Open(ctx context.Context, user *store.ConsoleUser, userAgent, ip string) (*Principal, string, error) {
 	sess := &store.ConsoleSession{
 		UserID:    user.ID,
 		ExpiresAt: time.Now().UTC().Add(m.IdleTTL()),
@@ -221,6 +229,14 @@ func (m *Manager) Verify(ctx context.Context, token string) (*Principal, error) 
 	return p, nil
 }
 
+// DeriveKey returns a signing key for another purpose, bound to the session
+// secret but useless for signing sessions.
+func (m *Manager) DeriveKey(purpose string) []byte {
+	mac := hmac.New(sha256.New, m.secret)
+	mac.Write([]byte(purpose))
+	return mac.Sum(nil)
+}
+
 // Logout revokes the session and evicts it from the cache.
 func (m *Manager) Logout(ctx context.Context, sessionID string) error {
 	m.cache.evict(sessionID)
@@ -251,7 +267,7 @@ func (m *Manager) InvalidateUser(userID string) {
 }
 
 var dummyHash = func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("kremhub-dummy-password"), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte("kremistry-dummy-password"), bcrypt.DefaultCost)
 	if err != nil {
 		panic(err)
 	}

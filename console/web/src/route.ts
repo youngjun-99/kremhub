@@ -2,7 +2,7 @@
 // selected repository, so every view can be bookmarked, shared and reloaded.
 import { createElement, useSyncExternalStore, type ComponentProps, type MouseEvent } from "react";
 
-const EVENT = "kremhub:navigate";
+const EVENT = "kremistry:navigate";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("popstate", onChange);

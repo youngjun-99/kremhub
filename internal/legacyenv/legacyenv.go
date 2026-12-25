@@ -1,4 +1,4 @@
-// Package legacyenv reads the KREMHUB_* environment, falling back to the
+// Package legacyenv reads the KREMISTRY_* environment, falling back to the
 // DOTGAN_* names the project used before it was renamed, so that an existing
 // deployment keeps running when only the image changes.
 package legacyenv
@@ -9,11 +9,11 @@ import (
 )
 
 const (
-	prefix       = "KREMHUB_"
+	prefix       = "KREMISTRY_"
 	legacyPrefix = "DOTGAN_"
 )
 
-// Getenv returns the value of key. When a KREMHUB_* key is unset, the same
+// Getenv returns the value of key. When a KREMISTRY_* key is unset, the same
 // DOTGAN_* key is used. A key that is set to an empty string counts as set.
 func Getenv(key string) string {
 	if v, ok := os.LookupEnv(key); ok {

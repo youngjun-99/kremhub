@@ -22,7 +22,7 @@ import (
 //     quoted the same way in every dialect.
 const mysqlSQLMode = "TRADITIONAL,ONLY_FULL_GROUP_BY,ANSI_QUOTES"
 
-var errMySQLURL = errors.New("store: KREMHUB_DATABASE_URL must look like mysql://user:password@host:3306/database")
+var errMySQLURL = errors.New("store: KREMISTRY_DATABASE_URL must look like mysql://user:password@host:3306/database")
 
 // MySQLConfig turns a mysql://user:password@host:port/database?option=value
 // URL into a driver configuration. Query options are go-sql-driver/mysql DSN
@@ -50,7 +50,7 @@ func MySQLConfig(databaseURL string) (*mysql.Config, error) {
 	// where characters such as '@' or '/' would change its meaning.
 	cfg, err := mysql.ParseDSN("tcp(" + net.JoinHostPort(u.Hostname(), port) + ")/?" + u.RawQuery)
 	if err != nil {
-		return nil, errors.New("store: KREMHUB_DATABASE_URL has an invalid MySQL option: " + err.Error())
+		return nil, errors.New("store: KREMISTRY_DATABASE_URL has an invalid MySQL option: " + err.Error())
 	}
 	cfg.DBName = database
 	if u.User != nil {
@@ -81,7 +81,7 @@ const maxConflictAttempts = 5
 
 // retryConflicts runs fn, a function that runs one whole transaction, again
 // when the database aborted that transaction to resolve a conflict with a
-// concurrent one. Pushes that several kremhub processes sharing one database
+// concurrent one. Pushes that several kremistry processes sharing one database
 // record for the same repository at the same moment hit this on the registry
 // tag state: InnoDB resolves the gap locks of two SERIALIZABLE inserts as a
 // deadlock, and PostgreSQL reports a serialization failure for the same

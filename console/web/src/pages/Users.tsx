@@ -142,6 +142,7 @@ export function Users({ me }: { me: User }) {
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="ident">{user.username}</span>
                   {user.id === me.id && <Badge label={t("you")} />}
+                  {user.sso && <Badge label={t("ssoTab")} />}
                   {user.mustChangePassword && <Status tone="warning">{t("tempPassword")}</Status>}
                 </span>
               ),
@@ -154,7 +155,11 @@ export function Users({ me }: { me: User }) {
             {
               key: "role",
               header: t("role"),
-              cell: (user) => (
+              cell: (user) => !user.hasPassword ? (
+                <span title={t("ssoRoleHint")}>
+                  {ROLES.find((role) => role.value === user.role)?.label}
+                </span>
+              ) : (
                 <Selector
                   size="sm"
                   width={132}
@@ -172,7 +177,7 @@ export function Users({ me }: { me: User }) {
             {
               key: "password",
               header: t("passwordChanged"),
-              cell: (user) => <When at={user.passwordChangedAt} />,
+              cell: (user) => user.hasPassword ? <When at={user.passwordChangedAt} /> : <Muted>—</Muted>,
             },
           ]}
           actions={(user) =>

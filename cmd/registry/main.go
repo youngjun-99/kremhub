@@ -4,12 +4,12 @@ import (
 	_ "net/http/pprof"
 
 	"github.com/distribution/distribution/v3/registry"
-	_ "github.com/distribution/distribution/v3/registry/auth/kremhub"
+	_ "github.com/distribution/distribution/v3/registry/auth/kremistry"
 	_ "github.com/distribution/distribution/v3/registry/auth/silly"
 	_ "github.com/distribution/distribution/v3/registry/auth/token"
 	_ "github.com/distribution/distribution/v3/registry/proxy"
 
-	// console mounts the kremhub admin UI/API onto the registry's HTTP server.
+	// console mounts the kremistry admin UI/API onto the registry's HTTP server.
 	_ "github.com/distribution/distribution/v3/console"
 	_ "github.com/distribution/distribution/v3/registry/storage/driver/azure"
 	_ "github.com/distribution/distribution/v3/registry/storage/driver/filesystem"

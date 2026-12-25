@@ -1,4 +1,4 @@
-// Typed client for the kremhub console REST API.
+// Typed client for the kremistry console REST API.
 
 export class ApiError extends Error {
   constructor(
@@ -52,6 +52,10 @@ export interface User {
   mustChangePassword: boolean;
   createdAt: string;
   passwordChangedAt: string;
+  /** a single sign-on identity is connected */
+  sso: boolean;
+  /** false for accounts created by single sign-on */
+  hasPassword: boolean;
 }
 
 export type Role = "admin" | "developer";
@@ -301,6 +305,10 @@ export interface ManifestInfo {
 export const api = {
   login: (username: string, password: string) =>
     req<{ user: User }>("POST", "/api/auth/login", { username, password }),
+  /** sso is the provider's name, or "" when single sign-on is off */
+  authMethods: () => req<{ sso: string }>("GET", "/api/auth/methods"),
+  linkSso: () => req<{ url: string }>("POST", "/api/auth/oidc/link"),
+  unlinkSso: () => req<{ ok: boolean }>("DELETE", "/api/auth/oidc/link"),
   logout: () => req<{ ok: boolean }>("POST", "/api/auth/logout"),
   me: () => req<{ user: User }>("GET", "/api/auth/me"),
   listSecrets: () => req<{ secrets: Secret[] }>("GET", "/api/secrets"),
@@ -412,7 +420,7 @@ export const api = {
 
   getRegistry: () => req<{ host: string }>("GET", "/api/registry"),
   listRepositories: () =>
-    req<{ repositories: string[] }>("GET", "/api/repositories"),
+    req<{ repositories: string[]; tagCounts: Record<string, number> }>("GET", "/api/repositories"),
   deleteRepository: (repository: string) =>
     req<{ ok: boolean }>(
       "DELETE",

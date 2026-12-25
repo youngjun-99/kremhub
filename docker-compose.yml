@@ -1,25 +1,25 @@
-# kremhub: docker registry + built-in console, one container.
+# kremistry: docker registry + built-in console, one container.
 #
 #   ADMIN_PASSWORD=... docker compose up --build -d
 #
-# postgres 서비스를 지우고 KREMHUB_DATABASE_URL을 빼면 콘솔 DB는
+# postgres 서비스를 지우고 KREMISTRY_DATABASE_URL을 빼면 콘솔 DB는
 # /var/lib/registry/console.db (sqlite)로 자동 폴백된다.
 services:
   registry:
     build: .
-    image: kremhub:local
-    container_name: kremhub
+    image: kremistry:local
+    container_name: kremistry
     restart: unless-stopped
     ports:
       - "5000:5000"   # registry API (docker login/push/pull)
       - "5001:5001"   # 관리 콘솔 (UI + /api)
     environment:
       # console database (postgres). 없으면 sqlite.
-      KREMHUB_DATABASE_URL: postgres://kremhub:${POSTGRES_PASSWORD:-kremhub}@postgres:5432/kremhub
+      KREMISTRY_DATABASE_URL: postgres://kremistry:${POSTGRES_PASSWORD:-kremistry}@postgres:5432/kremistry
       # 최초 기동 시 콘솔 관리자 계정. 이후에는 무시된다.
-      KREMHUB_ADMIN_USER: ${ADMIN_USER:-admin}
-      KREMHUB_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      # KREMHUB_REGISTRY_HOST: 외부 공개 포트가 리슨 포트와 다를 때만 필요
+      KREMISTRY_ADMIN_USER: ${ADMIN_USER:-admin}
+      KREMISTRY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # KREMISTRY_REGISTRY_HOST: 외부 공개 포트가 리슨 포트와 다를 때만 필요
       # (기본은 <콘솔 호스트명>:<registry 포트>로 자동)
     volumes:
       - registry-data:/var/lib/registry
@@ -29,16 +29,16 @@ services:
 
   postgres:
     image: postgres:17-alpine
-    container_name: kremhub-db
+    container_name: kremistry-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: kremhub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kremhub}
-      POSTGRES_DB: kremhub
+      POSTGRES_USER: kremistry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kremistry}
+      POSTGRES_DB: kremistry
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kremhub -d kremhub"]
+      test: ["CMD-SHELL", "pg_isready -U kremistry -d kremistry"]
       interval: 5s
       timeout: 3s
       retries: 10

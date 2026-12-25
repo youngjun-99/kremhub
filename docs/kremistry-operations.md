@@ -1,4 +1,4 @@
-# Kremhub registry operations
+# Kremistry registry operations
 
 All `/api/*` routes below require an authenticated console session. Long-running
 garbage collection, webhook delivery, and scanning are queued and never run on
@@ -37,8 +37,8 @@ Example body: `{"cidr":"203.0.113.10","description":"build server"}`. `cidr` is
 one address or a network; `/0` is refused.
 
 Behind a reverse proxy the connection comes from the proxy, so set
-`KREMHUB_TRUSTED_PROXIES` to the proxy's address as Kremhub sees it, for example
-`172.18.0.5` or a dedicated proxy network `172.18.0.0/16`. Kremhub then reads
+`KREMISTRY_TRUSTED_PROXIES` to the proxy's address as Kremistry sees it, for example
+`172.18.0.5` or a dedicated proxy network `172.18.0.0/16`. Kremistry then reads
 `X-Forwarded-For` from the right and uses the first address that is not a listed
 proxy, so entries a client adds itself are ignored. List only proxies: any host
 in this range can claim any address. The proxy must append to or set
@@ -57,7 +57,7 @@ Retention rules are repository-specific and start disabled. A rule may keep the
 most recent N tags by observed push time, permanently preserve tags matching a
 Go regular expression, and delete manifests that have remained untagged for a
 configured number of days. A zero keep count or zero untagged period disables
-that cleanup mode; with no rule, Kremhub deletes nothing.
+that cleanup mode; with no rule, Kremistry deletes nothing.
 
 ```text
 GET|POST                 /api/tag-retention-rules
@@ -78,11 +78,11 @@ operation, so sibling tags that point at the same digest remain intact. Each
 successful or failed deletion records the rule, repository, target, reason, and
 outcome in the audit log and emits a retention webhook event.
 
-Kremhub records push timestamps from in-process registry events. Tags that
+Kremistry records push timestamps from in-process registry events. Tags that
 predate this tracking are discovered but have an unknown push time and are
 protected rather than assigned an invented timestamp. Untagged-manifest aging
 can only cover manifests observed by this event tracking, including manifests
-untagged by Kremhub. The Distribution HTTP API cannot enumerate historical
+untagged by Kremistry. The Distribution HTTP API cannot enumerate historical
 untagged manifests or recover historical push times, so older unknown data must
 be handled by an explicit operator migration or GC review.
 
@@ -120,7 +120,7 @@ DELETE /api/repository-quota?repository=org/team/image
 The PUT body is `{"limitBytes":10737418240}`. DELETE removes enforcement and
 makes the repository unlimited; it does not delete registry content.
 
-Enforcement runs inside Kremhub's automatically installed Distribution
+Enforcement runs inside Kremistry's automatically installed Distribution
 repository middleware, not in the out-of-band console HTTP client. The wrapper
 reserves capacity in the shared console database immediately before
 `BlobWriter.Commit`. A commit that would exceed the limit is rejected before
@@ -130,11 +130,11 @@ size. Monolithic blob puts use the same reservation path.
 
 Distribution cross-repository mounts normally create a link during upload
 creation and bypass `BlobWriter.Commit`. For a quota-enabled target repository,
-Kremhub disables that optimization and returns the standard upload fallback so
+Kremistry disables that optimization and returns the standard upload fallback so
 the final commit is checked. Unlimited targets retain cross-repository mounts.
 
 Quota reservations are serialized by locking the repository quota row. Once a
-baseline is initialized, Kremhub processes that share the same PostgreSQL or
+baseline is initialized, Kremistry processes that share the same PostgreSQL or
 MySQL database therefore include concurrent commits in the check and do not
 intentionally allow a small concurrency overrun. On MySQL these transactions
 run at READ COMMITTED, so a waiter sees what the previous lock holder
@@ -144,7 +144,7 @@ the in-process mutation pause; an HA deployment must route those Admin actions
 through a maintenance window that pauses every registry replica. Temporary
 upload chunks are written before commit and can consume physical storage even
 when the final commit is denied; cancelled uploads must still be covered by
-normal upload cleanup. Direct storage edits or writers that bypass Kremhub can
+normal upload cleanup. Direct storage edits or writers that bypass Kremistry can
 make accounting drift. Successful GC refreshes every configured baseline while
 the destructive-GC mutation pause is still held.
 
@@ -161,7 +161,7 @@ GET  /api/maintenance/gc/runs?limit=50&cursor=...
 GET|PUT /api/maintenance/gc/settings
 ```
 
-Set `KREMHUB_GC_CONFIG` to the registry YAML path. Dry runs need only
+Set `KREMISTRY_GC_CONFIG` to the registry YAML path. Dry runs need only
 `{"dryRun":true}`. Destructive runs and destructive schedules require
 `"confirm":"DELETE_UNREFERENCED_BLOBS"`. Only one run is accepted at a time.
 Destructive GC fails closed when filesystem storage is unavailable or any
@@ -170,17 +170,17 @@ the strongest upstream GC safety guarantee.
 
 ## Backup and restore
 
-Build `bin/kremhub-backup`. The workflow requires explicit offline confirmation,
+Build `bin/kremistry-backup`. The workflow requires explicit offline confirmation,
 stages a new directory, records SHA-256 and size for every file, verifies it,
 then publishes it with one rename. Symlinks and special files fail closed.
 
 SQLite uses `VACUUM INTO` for a consistent compact database. PostgreSQL uses
 `pg_dump --format=custom`; the connection string is inherited through
-`KREMHUB_DATABASE_URL`, never placed in command arguments. PostgreSQL restore
+`KREMISTRY_DATABASE_URL`, never placed in command arguments. PostgreSQL restore
 uses `pg_restore --clean --if-exists --exit-on-error`. Install matching major
 versions of the PostgreSQL client tools.
 
-MySQL needs no client tools. `kremhub-backup` writes `console.mysql.jsonl`
+MySQL needs no client tools. `kremistry-backup` writes `console.mysql.jsonl`
 itself from one consistent snapshot: every base table's `SHOW CREATE TABLE`
 statement and its rows as the server's text values, closed by a trailer that
 counts both, which `verify` checks. Restore drops and recreates the backup's
@@ -193,17 +193,17 @@ database with views, triggers, routines or events.
 
 ```bash
 # Stop registry writes first.
-kremhub-backup backup --offline --output /backup/kremhub-2026-09-04 \
+kremistry-backup backup --offline --output /backup/kremistry-2026-09-04 \
   --storage-root /var/lib/registry --sqlite /var/lib/registry/console.db
-kremhub-backup verify --backup /backup/kremhub-2026-09-04
+kremistry-backup verify --backup /backup/kremistry-2026-09-04
 
 # Restore keeps timestamped *.pre-restore-* paths for rollback.
-kremhub-backup restore --offline --confirm RESTORE \
-  --backup /backup/kremhub-2026-09-04 \
+kremistry-backup restore --offline --confirm RESTORE \
+  --backup /backup/kremistry-2026-09-04 \
   --storage-root /var/lib/registry --sqlite /var/lib/registry/console.db
 ```
 
-For PostgreSQL and MySQL omit `--sqlite` and set `KREMHUB_DATABASE_URL` in the
+For PostgreSQL and MySQL omit `--sqlite` and set `KREMISTRY_DATABASE_URL` in the
 process environment. A backup restores only into the engine it came from. Always run `verify` before moving backups off-host and perform a
 periodic restore drill. Database and blobs cannot be atomically restored as one
 cross-system transaction, so keep the registry stopped until both complete.
@@ -212,19 +212,19 @@ cross-system transaction, so keep the registry stopped until both complete.
 
 Treat a backup as usable only after restoring it into a newly created empty
 database. Use isolated source and restore databases and an isolated registry
-storage path. Load `KREMHUB_DATABASE_URL` through the host's secret manager or
+storage path. Load `KREMISTRY_DATABASE_URL` through the host's secret manager or
 masked environment setup; do not put connection credentials in command
 arguments, URLs in shell history, or logs.
 
 1. Install `pg_dump` and `pg_restore` with the same major version as the source
    and restore PostgreSQL servers. Record all three versions before the drill.
-2. Stop registry writes and run `kremhub-backup backup --offline`, then
-   `kremhub-backup verify`.
+2. Stop registry writes and run `kremistry-backup backup --offline`, then
+   `kremistry-backup verify`.
 3. Check `manifest.json`, the `PGDMP` magic bytes, archive size, checksums, and
    `pg_restore --list` output. The archive must contain `TABLE DATA` entries for
    all console tables, including `schema_migration`.
-4. Point `KREMHUB_DATABASE_URL` at a completely new database with no application
-   tables. Run `kremhub-backup restore --offline --confirm RESTORE` against an
+4. Point `KREMISTRY_DATABASE_URL` at a completely new database with no application
+   tables. Run `kremistry-backup restore --offline --confirm RESTORE` against an
    isolated empty storage directory.
 5. Compare actual values for credentials, tag immutability rules, webhooks,
    scan settings/results, and audit entries. Verify a restored registry
@@ -235,11 +235,11 @@ arguments, URLs in shell history, or logs.
    scan, and audit lists before accepting the backup.
 
 The repository integration drill is `TestPostgresBackupRestoreRoundTrip`. It
-requires distinct `KREMHUB_TEST_POSTGRES_SOURCE_URL` and
-`KREMHUB_TEST_POSTGRES_RESTORE_URL` values. Set
-`KREMHUB_TEST_REGISTRY_BINARY` to also start the real registry/console process.
+requires distinct `KREMISTRY_TEST_POSTGRES_SOURCE_URL` and
+`KREMISTRY_TEST_POSTGRES_RESTORE_URL` values. Set
+`KREMISTRY_TEST_REGISTRY_BINARY` to also start the real registry/console process.
 The MySQL drill is `TestMySQLBackupRestoreRoundTrip`, which needs only
-`KREMHUB_TEST_MYSQL_ADMIN_URL` and creates its own source and restore databases.
+`KREMISTRY_TEST_MYSQL_ADMIN_URL` and creates its own source and restore databases.
 It restores in place and into an empty database, and checks that a target with
 an unknown table is refused.
 
@@ -253,7 +253,7 @@ lists. A deliberate PostgreSQL 18.6 `pg_dump` to PostgreSQL 16.15 restore failed
 on `SET transaction_timeout = 0`; this is why matching client/server majors is a
 hard prerequisite, not a recommendation.
 
-Kremhub currently has no decryptable application-level ciphertext or separate
+Kremistry currently has no decryptable application-level ciphertext or separate
 encryption-key backup. Console and registry passwords are one-way bcrypt hashes;
 the drill verifies authentication against the restored hash. Webhook signing
 secrets and the generated session JWT secret are stored as plaintext database
@@ -272,8 +272,8 @@ GET        /api/webhooks/{id}/deliveries?limit=50&cursor=...
 ```
 
 Subscriptions support `push`, `delete`, `retention`, `gc`, and `scan`.
-Requests carry `X-Kremhub-Event` and
-`X-Kremhub-Signature: sha256=<hex HMAC-SHA256 of exact body>`. The same values
+Requests carry `X-Kremistry-Event` and
+`X-Kremistry-Signature: sha256=<hex HMAC-SHA256 of exact body>`. The same values
 are also sent as `X-Dotgan-Event` and `X-Dotgan-Signature`, the names used before the
 project was renamed. The signing secret
 is shown only on endpoint creation or rotation. Delivery timeout is bounded to
@@ -285,11 +285,11 @@ explicitly sets `allowPrivate:true`.
 ## Trivy scanning and SBOM
 
 Scanning is optional and never blocks a push. Configure an operator-installed
-binary with `KREMHUB_TRIVY_PATH` and the registry `host[:port]` (without a scheme
-or path) with `KREMHUB_SCAN_REGISTRY`. Both are required, preventing an
-unqualified image name from falling through to Docker Hub. Kremhub passes its
+binary with `KREMISTRY_TRIVY_PATH` and the registry `host[:port]` (without a scheme
+or path) with `KREMISTRY_SCAN_REGISTRY`. Both are required, preventing an
+unqualified image name from falling through to Docker Hub. Kremistry passes its
 memory-only system credential through the scanner child environment, never
-through arguments or logs. Kremhub never downloads a scanner at runtime. Following
+through arguments or logs. Kremistry never downloads a scanner at runtime. Following
 the March 2026 compromised-release incident, use verified Trivy **0.74.0** (or a
 later version your security process has independently approved), never
 `latest`. Verify the release checksum/signature from the official release
@@ -310,7 +310,7 @@ and CycloneDX SBOM. Missing Trivy produces a clear failed scan record. Scanning
 does not block pulls.
 
 TLS verification remains enabled by default. For an explicitly trusted
-self-signed deployment, set `KREMHUB_TRIVY_INSECURE=true`; there is no automatic
+self-signed deployment, set `KREMISTRY_TRIVY_INSECURE=true`; there is no automatic
 insecure loopback fallback.
 
 ## API compatibility

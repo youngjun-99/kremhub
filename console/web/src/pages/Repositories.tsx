@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { ChevronRight, Search } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import {
   api,
   formatBytes,
@@ -9,11 +9,14 @@ import {
   type RepoPolicy,
   type Role,
 } from "../api";
+import { ElementTile } from "../ElementTile";
+import { assignSymbols, groupRepos } from "../elements";
 import { useLang } from "../i18n";
 import { imageRef, useRegistryHost } from "../registry";
-import { linkClick, navigate, repoPath } from "../route";
+import { linkClick, navigate, useSearch } from "../route";
 import {
   Actions,
+  Block,
   Button,
   CopyButton,
   DataTable,
@@ -133,12 +136,17 @@ function ImageLimit({ repository }: { repository: string }) {
 
 function RepositoryDetail({
   repository,
+  symbol,
   isAdmin,
+  onChanged,
   onDeleted,
   onError,
 }: {
   repository: string;
+  symbol: string;
   isAdmin: boolean;
+  /** a tag was deleted */
+  onChanged: () => void;
   onDeleted: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -164,11 +172,25 @@ function RepositoryDetail({
   };
 
   return (
-    <section aria-label={repository} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Heading level={2} className="ident min-w-0 break-all">
-          {repository}
-        </Heading>
+    <section aria-label={repository} className="flex min-w-0 flex-col gap-6">
+      <a className="back-link" href="/repositories" onClick={linkClick("/repositories")}>
+        <ArrowLeft {...ICON} />
+        {t("allRepositories")}
+      </a>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="element element-here" aria-hidden="true" translate="no">
+            <span className="element-symbol">{symbol}</span>
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <Heading level={1} className="ident element-name break-all">
+              {repository}
+            </Heading>
+            <Text type="supporting">
+              {tags === null ? t("loading") : `${t("tagCount")} ${tags.length}`}
+            </Text>
+          </div>
+        </div>
         {isAdmin && (
           <div className="flex items-center gap-1">
             <ImageLimit key={repository} repository={repository} />
@@ -271,6 +293,7 @@ function RepositoryDetail({
                             await api.deleteManifest(repository, tag);
                             onError(null);
                             load();
+                            onChanged();
                           } catch (e) {
                             onError(errorText(e));
                           }
@@ -288,125 +311,115 @@ function RepositoryDetail({
   );
 }
 
-// Repository names may contain path segments (alpha/app, live/app), so
-// the list groups them by the first segment.
-interface RepoGroup {
-  folder: string | null; // null = repos without a path prefix
+function Table({
+  repos,
+  tagCounts,
+}: {
   repos: string[];
-}
-
-function groupRepos(repos: string[]): RepoGroup[] {
-  const folders = new Map<string, string[]>();
-  const root: string[] = [];
-  for (const r of repos) {
-    const i = r.indexOf("/");
-    if (i < 0) {
-      root.push(r);
-      continue;
-    }
-    const folder = r.slice(0, i);
-    const list = folders.get(folder) ?? [];
-    list.push(r);
-    folders.set(folder, list);
-  }
-  const out: RepoGroup[] = [...folders.keys()]
-    .sort()
-    .map((f) => ({ folder: f, repos: folders.get(f)! }));
-  if (root.length > 0) out.push({ folder: null, repos: root });
-  return out;
-}
-
-function RepositoryList({ repos, current }: { repos: string[]; current: string | null }) {
+  tagCounts: Record<string, number>;
+}) {
   const { t } = useLang();
-  const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const query = new URLSearchParams(useSearch()).get("q") ?? "";
+  // symbols come from the whole registry, so a search never renames a tile
+  const symbols = useMemo(() => assignSymbols(repos), [repos]);
   const groups = useMemo(
     () => groupRepos(repos.filter((r) => r.toLowerCase().includes(query.trim().toLowerCase()))),
     [repos, query],
   );
-  const toggle = (folder: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(folder)) next.add(folder);
-      return next;
-    });
+  const search = (value: string) =>
+    navigate(`/repositories${value ? `?q=${encodeURIComponent(value)}` : ""}`, { replace: true });
 
   return (
-    <nav
-      aria-label={t("allRepositories")}
-      className="panel flex max-h-[44dvh] flex-col self-start lg:sticky lg:top-0 lg:max-h-[calc(100dvh-13rem)]"
-    >
-      <div className="border-b border-border p-3">
-        <TextInput
-          type="search"
-          size="sm"
-          width="100%"
-          label={t("findRepository")}
-          isLabelHidden
-          placeholder={t("findRepository")}
-          startIcon={<Search {...ICON} />}
-          value={query}
-          onChange={setQuery}
-          hasClear
-          hasSpellCheck={false}
-          autoCapitalize="none"
-        />
+    <>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="w-full sm:w-72">
+          <TextInput
+            type="search"
+            width="100%"
+            label={t("findRepository")}
+            isLabelHidden
+            placeholder={t("findRepository")}
+            startIcon={<Search {...ICON} />}
+            value={query}
+            onChange={search}
+            hasClear
+            hasSpellCheck={false}
+            autoCapitalize="none"
+          />
+        </div>
+        <Text type="supporting">{t("tileLegend")}</Text>
       </div>
-      <ul className="flex min-h-0 flex-col gap-1 overflow-y-auto p-2">
-        {groups.length === 0 && (
-          <li className="px-3 py-2">
-            <Text type="supporting">{t("noRepositoryMatch")}</Text>
+      <div role="status" className="sr-only">
+        {query && groups.length === 0 ? t("noRepositoryMatch") : ""}
+      </div>
+      {groups.length === 0 ? (
+        <EmptyState
+          title={t("noRepositoryMatch")}
+          action={<Button label={t("clearSearch")} onClick={() => search("")} />}
+        />
+      ) : (
+        <div className="element-table">
+          {groups.map((group) => (
+            <section
+              // "\u0000" cannot appear in a repository name
+              key={group.folder ?? "\u0000root"}
+              aria-label={group.folder ?? t("ungrouped")}
+              className="flex min-w-0 flex-col gap-2"
+            >
+              <Heading level={2} className="element-group">
+                {group.folder === null ? (
+                  t("ungrouped")
+                ) : (
+                  <span className="ident">{group.folder}/</span>
+                )}
+              </Heading>
+              <ul
+                className="element-column"
+                style={{ "--rows": Math.min(4, group.repos.length) } as CSSProperties}
+              >
+                {group.repos.map((repo) => (
+                  <li key={repo} className="min-w-0">
+                    <ElementTile
+                      repository={repo}
+                      symbol={symbols.get(repo)!}
+                      tags={tagCounts[repo]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Repositories next to the open one, to move between them without going back. */
+function Neighbours({
+  repository,
+  repos,
+  tagCounts,
+}: {
+  repository: string;
+  repos: string[];
+  tagCounts: Record<string, number>;
+}) {
+  const { t } = useLang();
+  const symbols = useMemo(() => assignSymbols(repos), [repos]);
+  const group = groupRepos(repos).find((g) => g.repos.includes(repository));
+  const others = group?.repos.filter((repo) => repo !== repository) ?? [];
+  if (others.length === 0) return null;
+  return (
+    <Block title={group!.folder === null ? t("ungrouped") : `${group!.folder}/ ${t("neighbours")}`}>
+      <ul className="element-row">
+        {others.map((repo) => (
+          <li key={repo} className="min-w-0">
+            <ElementTile repository={repo} symbol={symbols.get(repo)!} tags={tagCounts[repo]} />
           </li>
-        )}
-        {groups.map((group) => {
-          // a search opens every folder that has a match
-          const open = group.folder === null || query !== "" || !collapsed.has(group.folder);
-          return (
-            // "\u0000" cannot appear in a repository name, so the
-            // ungrouped list never collides with a folder key.
-            <li key={group.folder ?? "\u0000root"}>
-              {group.folder !== null && (
-                <button
-                  type="button"
-                  className="folder-toggle"
-                  onClick={() => toggle(group.folder!)}
-                  aria-expanded={open}
-                >
-                  <ChevronRight
-                    {...ICON}
-                    className={`shrink-0 transition-transform duration-120 motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-                  />
-                  <span className="ident min-w-0 truncate">{group.folder}/</span>
-                  <span className="tabular ms-auto font-normal">{group.repos.length}</span>
-                </button>
-              )}
-              {open && (
-                <ul className="flex flex-col gap-0.5">
-                  {group.repos.map((repo) => {
-                    const href = `/repositories/${repoPath(repo)}`;
-                    return (
-                      <li key={repo}>
-                        <a
-                          href={href}
-                          onClick={linkClick(href)}
-                          aria-current={current === repo ? "page" : undefined}
-                          className={`repo-link ${group.folder === null ? "" : "ps-8!"}`}
-                          title={repo}
-                        >
-                          <span className="truncate">
-                            {group.folder === null ? repo : repo.slice(group.folder.length + 1)}
-                          </span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </li>
-          );
-        })}
+        ))}
       </ul>
-    </nav>
+    </Block>
   );
 }
 
@@ -420,31 +433,64 @@ export function Repositories({
 }) {
   const { t } = useLang();
   const host = useRegistryHost();
-  const [repos, setRepos] = useState<string[] | null>(null);
+  const [data, setData] = useState<{
+    repositories: string[];
+    tagCounts: Record<string, number>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setRepos(null);
     api
       .listRepositories()
-      .then((r) => setRepos(r.repositories))
+      .then((r) => {
+        setData(r);
+        setError(null);
+      })
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
+  // an error about one repository does not follow to the next page
+  useEffect(() => setError(null), [selected]);
 
-  // No repository in the URL (or one that no longer exists): open the first.
-  const current = repos && selected && repos.includes(selected) ? selected : null;
+  const repos = data?.repositories ?? [];
+  // a repository that no longer exists goes back to the table
+  const missing = data !== null && selected !== null && !repos.includes(selected);
   useEffect(() => {
-    if (repos && repos.length > 0 && !current) {
-      navigate(`/repositories/${repoPath(repos[0])}`, { replace: true });
-    }
-  }, [repos, current]);
+    if (missing) navigate("/repositories", { replace: true });
+  }, [missing]);
+
+  if (selected && !missing) {
+    return (
+      <Page>
+        <ErrorLine error={error} />
+        {data === null ? (
+          !error && <Loading />
+        ) : (
+          <>
+            <RepositoryDetail
+              key={selected}
+              repository={selected}
+              symbol={assignSymbols(repos).get(selected)!}
+              isAdmin={role === "admin"}
+              onError={setError}
+              onChanged={load}
+              onDeleted={() => {
+                navigate("/repositories", { replace: true });
+                load();
+              }}
+            />
+            <Neighbours repository={selected} repos={repos} tagCounts={data.tagCounts} />
+          </>
+        )}
+      </Page>
+    );
+  }
 
   return (
     <Page>
       <PageHeader title={t("reposTitle")} desc={t("reposDesc")} />
       <ErrorLine error={error} />
-      {repos === null ? (
+      {data === null ? (
         !error && <Loading />
       ) : repos.length === 0 ? (
         <>
@@ -455,21 +501,7 @@ export function Repositories({
           />
         </>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
-          <RepositoryList repos={repos} current={current} />
-          {current && (
-            <RepositoryDetail
-              key={current}
-              repository={current}
-              isAdmin={role === "admin"}
-              onError={setError}
-              onDeleted={() => {
-                navigate("/repositories", { replace: true });
-                load();
-              }}
-            />
-          )}
-        </div>
+        <Table repos={repos} tagCounts={data.tagCounts} />
       )}
     </Page>
   );

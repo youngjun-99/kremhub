@@ -1,10 +1,10 @@
-# Kremhub · 크렘허브
+# Kremistry · 크레미스트리
 
-> *Kremhub* = [Kremer](https://kremer.im) + hub. A self-hosted Docker registry with its console built in.
+> *Kremistry* = [Kremer](https://kremer.im) + chemistry + registry. A self-hosted Docker registry with its console built in.
 > 콘솔이 내장된 셀프호스팅 Docker 레지스트리. 예전 이름은 Dotgan입니다.
 
 ```bash
-docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kremhub
+docker run -d -p 5000:5000 -p 5001:5001 -v kremistry:/var/lib/registry nyj5979/kremistry
 ```
 
 <details name="lang" open>
@@ -14,14 +14,14 @@ A fork of [distribution/distribution](https://github.com/distribution/distributi
 with a **built-in management console** (REST API + React UI) in the same registry binary.
 
 ```bash
-docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kremhub
+docker run -d -p 5000:5000 -p 5001:5001 -v kremistry:/var/lib/registry nyj5979/kremistry
 ```
 
 - Issue and revoke `docker login` accounts (secrets) from the console UI — passwords are
   server-generated (32 random bytes, base64url), **shown exactly once**, stored only as bcrypt
 - Console login accounts (operators) are fully separate from registry secrets — operator
   passwords are chosen by you, not generated
-- **PostgreSQL** or **MySQL 8** when `KREMHUB_DATABASE_URL` is set, automatic **SQLite** fallback otherwise
+- **PostgreSQL** or **MySQL 8** when `KREMISTRY_DATABASE_URL` is set, automatic **SQLite** fallback otherwise
 - Sessions the nginx-proxy-guard way — a JWT carrying only a session id plus a revocable DB
   session row; no HA, so an in-process cache replaces Valkey
 - htpasswd auth is **removed** — leftover htpasswd config fails startup with a migration hint
@@ -39,7 +39,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 port 5000 — registry API (http.addr)
 └── /v2/*      docker push/pull (upstream, untouched)
 
-port 5001 — admin console (KREMHUB_CONSOLE_ADDR)
+port 5001 — admin console (KREMISTRY_CONSOLE_ADDR)
 ├── /api/*     console REST API
 ├── /healthz   process + DB health
 └── /*         console UI (React, go:embed, EN/KO)
@@ -51,7 +51,7 @@ keep 5001 on your internal network (or behind your reverse proxy's auth).
 ```mermaid
 sequenceDiagram
     participant GH as GitHub Actions
-    participant R as Kremhub (:5000 registry, :5001 console)
+    participant R as Kremistry (:5000 registry, :5001 console)
     participant DB as postgres | mysql | sqlite
     participant OP as operator browser
 
@@ -74,9 +74,9 @@ sequenceDiagram
 | registry secret | `registry_credential` | generated, shown once, bcrypt | `docker login` (CI, deploy hosts) |
 | console operator | `console_user` | operator-chosen, bcrypt | console UI login |
 
-- Console roles are exactly `Admin` and `Developer`. Kremhub intentionally has no Guest
+- Console roles are exactly `Admin` and `Developer`. Kremistry intentionally has no Guest
   role and no public self-registration; an Admin creates every operator account.
-- Registry auth is a custom `AccessController` (`registry/auth/kremhub`) registered in place
+- Registry auth is a custom `AccessController` (`registry/auth/kremistry`) registered in place
   of htpasswd. Creating/deleting/rotating a secret takes effect **immediately, without a
   restart** — the console flushes the in-process verify cache directly.
 - Every secret can pull. Push/delete uses an explicit per-secret mode: `none`, `all`, or
@@ -89,7 +89,7 @@ sequenceDiagram
   Requests without credentials from those addresses may push and pull every repository;
   delete and catalog listing still need an account. Changes apply immediately, and the
   activity log records the actor as `ip:<address>`. **Behind a reverse proxy, set
-  `KREMHUB_TRUSTED_PROXIES`** — see [trusted push addresses](docs/kremhub-operations.md#trusted-push-addresses).
+  `KREMISTRY_TRUSTED_PROXIES`** — see [trusted push addresses](docs/kremistry-operations.md#trusted-push-addresses).
 - Console sessions: the JWT (HS256) carries only a session id; the `console_session` row is
   the source of truth. 30-minute sliding idle expiry by default — activity keeps the session alive (30-day absolute cap), adjustable in the console settings page. Changing your password
   revokes every other session. The JWT secret is generated on first boot and persisted in
@@ -105,19 +105,19 @@ Minimal setup — single container, SQLite, data in one volume:
 
 ```yaml
 services:
-  kremhub:
-    image: nyj5979/kremhub
+  kremistry:
+    image: nyj5979/kremistry
     restart: unless-stopped
     ports:
       - "5000:5000"   # registry API (docker login/push/pull)
       - "5001:5001"   # console (UI + /api)
     environment:
-      KREMHUB_ADMIN_USER: admin
-      KREMHUB_ADMIN_PASSWORD: admin   # change it right after first login
+      KREMISTRY_ADMIN_USER: admin
+      KREMISTRY_ADMIN_PASSWORD: admin   # change it right after first login
     volumes:
-      - kremhub:/var/lib/registry
+      - kremistry:/var/lib/registry
 volumes:
-  kremhub:
+  kremistry:
 ```
 
 ```bash
@@ -126,7 +126,7 @@ open http://localhost:5001        # console (registry API: :5000)
 ```
 
 The console database defaults to SQLite inside the volume. To use PostgreSQL,
-set `KREMHUB_DATABASE_URL` — see [docker-compose.yml](docker-compose.yml) in this
+set `KREMISTRY_DATABASE_URL` — see [docker-compose.yml](docker-compose.yml) in this
 repo for a full example.
 
 ### MySQL
@@ -140,17 +140,17 @@ ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml
 ```
 
 ```
-KREMHUB_DATABASE_URL=mysql://kremhub:secret@db.internal:3306/kremhub?tls=true
+KREMISTRY_DATABASE_URL=mysql://kremistry:secret@db.internal:3306/kremistry?tls=true
 ```
 
 - The query string takes [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql#parameters)
-  options (`tls`, `timeout`, ...) and session variables. Kremhub always sets
+  options (`tls`, `timeout`, ...) and session variables. Kremistry always sets
   `parseTime`, `loc=UTC`, `time_zone`, `sql_mode` (strict, `ANSI_QUOTES`) and
   `clientFoundRows` itself.
 - Tables are created on first start, in `utf8mb4_0900_bin` so tags and names
   compare case-sensitively as on PostgreSQL. The user needs `CREATE`, `ALTER`,
   `INDEX`, `REFERENCES`, `DROP` (backup restore) and the usual data privileges.
-- Give Kremhub a database of its own: `kremhub-backup` dumps every table in it,
+- Give Kremistry a database of its own: `kremistry-backup` dumps every table in it,
   and refuses views, triggers or routines.
 - The engine is chosen when you install. Moving an existing install between
   SQLite, PostgreSQL and MySQL is not supported.
@@ -162,8 +162,8 @@ KREMHUB_DATABASE_URL=mysql://kremhub:secret@db.internal:3306/kremhub?tls=true
 cd console/web && npm ci && npm run build && cd ../..
 
 go build -o bin/registry ./cmd/registry
-KREMHUB_SQLITE_PATH=/tmp/console.db \
-KREMHUB_ADMIN_USER=admin KREMHUB_ADMIN_PASSWORD=admin1234 \
+KREMISTRY_SQLITE_PATH=/tmp/console.db \
+KREMISTRY_ADMIN_USER=admin KREMISTRY_ADMIN_PASSWORD=admin1234 \
   ./bin/registry serve cmd/registry/config-dev.yml
 ```
 
@@ -173,30 +173,32 @@ For UI work run `cd console/web && npm run dev` — vite proxies `/api` to `:500
 
 | Variable | Description | Default |
 |---|---|---|
-| `KREMHUB_DATABASE_URL` | database server URL: `mysql://…` selects MySQL, anything else PostgreSQL | (unset → sqlite) |
-| `KREMHUB_SQLITE_PATH` | sqlite fallback path | `/var/lib/registry/console.db` |
-| `KREMHUB_ADMIN_USER` | initial console admin id (first boot only) | `admin` |
-| `KREMHUB_ADMIN_PASSWORD` | initial admin password. If unset, the account starts as `admin/admin` and the console **forces a password change on first login** | `admin` |
-| `KREMHUB_JWT_SECRET` | console session JWT signing key | (generated, kept in DB) |
-| `KREMHUB_CONSOLE_ADDR` | console listen address | `:5001` |
-| `KREMHUB_REGISTRY_HOST` | registry address the console shows in `docker login`/`pull` snippets and copied image references; set it when clients reach the registry through another host or port (reverse proxy) | the console's hostname + the registry listen port |
-| `KREMHUB_TRUSTED_PROXIES` | comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is believed when matching trusted push addresses | (unset → forwarded requests never match) |
-| `KREMHUB_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
-| `KREMHUB_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
-| `KREMHUB_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
-| `KREMHUB_TRIVY_INSECURE` | explicitly allow Trivy to use an untrusted registry TLS certificate | `false` |
+| `KREMISTRY_DATABASE_URL` | database server URL: `mysql://…` selects MySQL, anything else PostgreSQL | (unset → sqlite) |
+| `KREMISTRY_SQLITE_PATH` | sqlite fallback path | `/var/lib/registry/console.db` |
+| `KREMISTRY_ADMIN_USER` | initial console admin id (first boot only) | `admin` |
+| `KREMISTRY_ADMIN_PASSWORD` | initial admin password. If unset, the account starts as `admin/admin` and the console **forces a password change on first login** | `admin` |
+| `KREMISTRY_JWT_SECRET` | console session JWT signing key | (generated, kept in DB) |
+| `KREMISTRY_CONSOLE_ADDR` | console listen address | `:5001` |
+| `KREMISTRY_REGISTRY_HOST` | registry address the console shows in `docker login`/`pull` snippets and copied image references; set it when clients reach the registry through another host or port (reverse proxy) | the console's hostname + the registry listen port |
+| `KREMISTRY_TRUSTED_PROXIES` | comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is believed when matching trusted push addresses | (unset → forwarded requests never match) |
+| `KREMISTRY_CONSOLE_URL` | address people open the console at; required for single sign-on | (unset) |
+| `KREMISTRY_OIDC_*` | single sign-on, see [Single sign-on](#single-sign-on) | (unset → off) |
+| `KREMISTRY_GC_CONFIG` | registry YAML passed to queued garbage collection | (GC unavailable) |
+| `KREMISTRY_TRIVY_PATH` | verified operator-installed Trivy binary | (scanning unavailable) |
+| `KREMISTRY_SCAN_REGISTRY` | registry host prefix used as the Trivy target | (unset) |
+| `KREMISTRY_TRIVY_INSECURE` | explicitly allow Trivy to use an untrusted registry TLS certificate | `false` |
 
-The `REGISTRY_*` prefix is consumed by the upstream configuration parser, hence `KREMHUB_*`.
+The `REGISTRY_*` prefix is consumed by the upstream configuration parser, hence `KREMISTRY_*`.
 
-See [registry operations](docs/kremhub-operations.md) for API routes, safe GC,
+See [registry operations](docs/kremistry-operations.md) for API routes, safe GC,
 backup/restore, webhook signing and SSRF policy, and pinned Trivy guidance.
 
 The auth section of config.yml:
 
 ```yaml
 auth:
-  kremhub:
-    realm: kremhub
+  kremistry:
+    realm: kremistry
 ```
 
 ## GitHub Actions
@@ -226,26 +228,53 @@ PATCH /api/secrets/{id}
 For `none` and `all`, `pushRepositories` must be empty. For `selected`, it must contain at
 least one exact repository name. Duplicate names are normalized away.
 
+## Single sign-on
+
+The console can sign people in through an OpenID Connect provider such as
+[authentik](https://goauthentik.io). Password sign-in stays available.
+
+1. In authentik, create an OAuth2/OpenID provider (confidential client, a signing key, the
+   `openid` and `profile` scopes) with the strict redirect URI
+   `https://<console>/api/auth/oidc/callback`, and an application that uses it.
+2. Start Kremistry with:
+
+```yaml
+KREMISTRY_CONSOLE_URL: https://registry-console.example.com
+KREMISTRY_OIDC_ISSUER: https://auth.example.com/application/o/kremistry/
+KREMISTRY_OIDC_CLIENT_ID: ...
+KREMISTRY_OIDC_CLIENT_SECRET: ...
+KREMISTRY_OIDC_NAME: authentik             # shown on the sign-in button
+KREMISTRY_OIDC_ADMIN_GROUPS: authentik Admins
+KREMISTRY_OIDC_DEVELOPER_GROUPS: developers  # both are comma-separated
+```
+
+- Someone in one of those groups gets a console account on first sign-in. Its role follows the
+  groups on every sign-in, and access ends when no group matches.
+- An existing password account is never taken over by a matching username. Its owner signs in
+  with the password once and connects under **My account → Single sign-on**. Its role stays
+  what the console says.
+- Single sign-on is for the console only. `docker login` keeps using registry secrets.
+
 ## Upgrading from Dotgan
 
-Kremhub is the new name of Dotgan. An existing install keeps working after you change the
-image to `nyj5979/kremhub`:
+Kremistry is the new name of Dotgan. An existing install keeps working after you change the
+image to `nyj5979/kremistry`:
 
 | Old name | After the rename |
 |---|---|
-| `DOTGAN_*` environment variables | still read when the `KREMHUB_*` one is not set; a warning is logged at startup |
+| `DOTGAN_*` environment variables | still read when the `KREMISTRY_*` one is not set; a warning is logged at startup |
 | `auth: dotgan:` and the `dotgan-quota` middleware | still accepted |
-| `dotgan-backup` and MySQL backups made with it | the command is a link to `kremhub-backup`; old backups restore |
-| `X-Dotgan-Event`, `X-Dotgan-Signature` webhook headers | still sent next to `X-Kremhub-*` |
+| `dotgan-backup` and MySQL backups made with it | the command is a link to `kremistry-backup`; old backups restore |
+| `X-Dotgan-Event`, `X-Dotgan-Signature` webhook headers | still sent next to `X-Kremistry-*` |
 
 - **Do not rename the volume, database or database user.** The compose files in this repo
-  now use `kremhub` for all three; an existing stack must keep its old values, or it starts empty.
+  now use `kremistry` for all three; an existing stack must keep its old values, or it starts empty.
 - Operators sign in once more, because the session cookie has a new name. Registry secrets,
   robots and trusted addresses are unchanged.
 
 ## Migrating from htpasswd
 
-1. Change `auth: htpasswd:` to `auth: kremhub:` in your config (see above)
+1. Change `auth: htpasswd:` to `auth: kremistry:` in your config (see above)
 2. Re-issue accounts in the console — htpasswd passwords are not imported
 3. Swap the secrets on CI / deploy hosts
 
@@ -254,7 +283,7 @@ Startup fails with a hint while `auth: htpasswd:` remains.
 ## Tracking upstream
 
 The module path (`github.com/distribution/distribution/v3`) is kept as-is. Our changes are
-isolated in new directories (`console/`, `registry/auth/kremhub/`); upstream edits are limited
+isolated in new directories (`console/`, `registry/auth/kremistry/`); upstream edits are limited
 to `cmd/registry/main.go` (blank import), `Dockerfile` (web stage), `cmd/registry/config-*.yml`,
 and the removal of `registry/auth/htpasswd/`.
 
@@ -262,7 +291,7 @@ and the removal of `registry/auth/htpasswd/`.
 git fetch upstream --tags
 git merge v3.2.0 --allow-unrelated-histories   # history is squashed; conflicts limited to the files above
 go mod vendor
-go test ./console/... ./registry/auth/kremhub/
+go test ./console/... ./registry/auth/kremistry/
 ```
 
 ## Code layout (new code)
@@ -275,7 +304,7 @@ console/
 ├── session/              # JWT + console_session + in-process cache
 ├── api/                  # secrets / users / sessions / repositories handlers
 └── web/                  # React 19 + TS + Vite + Tailwind, go:embed all:dist, EN/KO
-registry/auth/kremhub/
+registry/auth/kremistry/
 ├── access.go             # AccessController — Basic → DB verify → pull/push decision
 └── cache.go              # verify cache (TTL 5m) + Invalidate + system credential
 ```
@@ -283,19 +312,19 @@ registry/auth/kremhub/
 ## Tests
 
 ```bash
-go test ./console/... ./registry/auth/kremhub/
+go test ./console/... ./registry/auth/kremistry/
 ```
 
 - auth: `none`/`all`/exact selected-repository push decisions, disabled accounts,
   cache invalidation, cross-repository mounts, system credential
 - store: sqlite migrations/CRUD/session lifecycle (postgres is covered by the same portable
-  SQL plus a rebind test). With `KREMHUB_TEST_MYSQL_ADMIN_URL` set, the whole store suite
+  SQL plus a rebind test). With `KREMISTRY_TEST_MYSQL_ADMIN_URL` set, the whole store suite
   and the backup round trip run against fresh MySQL databases on that server:
 
   ```bash
-  docker run -d --name kremhub-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
-  KREMHUB_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
-    go test ./console/store/ ./cmd/kremhub-backup/
+  docker run -d --name kremistry-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
+  KREMISTRY_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
+    go test ./console/store/ ./cmd/kremistry-backup/
   ```
 - session: expiry, revocation, other-session invalidation on password change, JWT secret
   persistence across restarts
@@ -316,12 +345,12 @@ Apache-2.0, same as upstream. See [LICENSE](LICENSE).
 registry 바이너리 하나에 **관리 콘솔(REST API + React UI)** 을 내장했다.
 
 ```bash
-docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kremhub
+docker run -d -p 5000:5000 -p 5001:5001 -v kremistry:/var/lib/registry nyj5979/kremistry
 ```
 
 - `docker login` 계정(secret)을 콘솔 UI에서 발급/폐기 — 비밀번호는 서버가 생성(base64url 32바이트), **생성 시 1회만 노출**, DB에는 bcrypt 해시만 저장
 - 콘솔 로그인 계정(operator)은 registry secret과 **완전 분리** — 비밀번호는 직접 지정
-- DB는 **postgres** 또는 **MySQL 8** (`KREMHUB_DATABASE_URL`), 없으면 **sqlite** 자동 폴백
+- DB는 **postgres** 또는 **MySQL 8** (`KREMISTRY_DATABASE_URL`), 없으면 **sqlite** 자동 폴백
 - 로그인 유지는 nginx-proxy-guard 방식 — JWT + 폐기 가능한 DB 세션 레코드, HA가 없으므로 Valkey 대신 인프로세스 캐시
 - htpasswd 인증은 **제거(deprecated)** — 설정에 남아 있으면 마이그레이션 안내와 함께 기동 실패
 - 경로형 이름(`alpha/app`, `live/app`)으로 빌드를 폴더링 — 콘솔이 첫 경로 세그먼트로 저장소를 그룹핑
@@ -335,7 +364,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 포트 5000 — registry API (http.addr)
 └── /v2/*      docker push/pull (upstream 그대로)
 
-포트 5001 — 관리 콘솔 (KREMHUB_CONSOLE_ADDR)
+포트 5001 — 관리 콘솔 (KREMISTRY_CONSOLE_ADDR)
 ├── /api/*     콘솔 REST API
 ├── /healthz   프로세스 + DB 헬스체크
 └── /*         콘솔 UI (React, go:embed, EN/KO)
@@ -347,7 +376,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 ```mermaid
 sequenceDiagram
     participant GH as GitHub Actions
-    participant R as Kremhub (:5000 registry, :5001 console)
+    participant R as Kremistry (:5000 registry, :5001 console)
     participant DB as postgres | mysql | sqlite
     participant OP as 운영자 브라우저
 
@@ -372,7 +401,7 @@ sequenceDiagram
 
 - 콘솔 역할은 `Admin`, `Developer` 두 개뿐이다. Guest 역할과 공개 가입은 의도적으로
   제공하지 않으며, 모든 운영자 계정은 Admin이 생성한다.
-- registry 인증은 커스텀 `AccessController`(`registry/auth/kremhub`)가 처리한다.
+- registry 인증은 커스텀 `AccessController`(`registry/auth/kremistry`)가 처리한다.
   htpasswd 자리에 등록되며, 계정 생성/삭제/rotate가 **재시작 없이 즉시 반영**된다
   (콘솔이 같은 프로세스의 검증 캐시를 직접 비운다).
 - 모든 시크릿은 pull 가능하다. Push/delete 권한은 시크릿별로 `none`, `all`, `selected`
@@ -384,8 +413,8 @@ sequenceDiagram
 - Admin은 **정책 → 비밀번호 없이 푸시**에서 신뢰할 IP나 CIDR을 등록할 수 있다. 등록한
   주소에서 인증 정보 없이 온 요청은 모든 저장소에 push와 pull을 할 수 있고, 삭제와 카탈로그
   조회에는 계속 계정이 필요하다. 변경은 즉시 반영되며 활동 로그에는 `ip:<주소>`로 남는다.
-  **리버스 프록시 뒤라면 `KREMHUB_TRUSTED_PROXIES`를 지정해야 한다** —
-  [운영 문서](docs/kremhub-operations.md#trusted-push-addresses) 참고.
+  **리버스 프록시 뒤라면 `KREMISTRY_TRUSTED_PROXIES`를 지정해야 한다** —
+  [운영 문서](docs/kremistry-operations.md#trusted-push-addresses) 참고.
 - 콘솔 세션: JWT(HS256)는 세션 id만 담고, 진실은 `console_session` 행.
   유휴 30분 슬라이딩(기본값) — 활동 중이면 계속 연장 (절대 상한 30일). 콘솔 설정 페이지에서 조정 가능. 비밀번호 변경 시 본인 외 세션 전부 폐기.
   JWT 시크릿은 미설정 시 최초 기동에 생성해 DB(`console_setting`)에 보관 — 재시작에도 세션 유지.
@@ -400,19 +429,19 @@ sequenceDiagram
 
 ```yaml
 services:
-  kremhub:
-    image: nyj5979/kremhub
+  kremistry:
+    image: nyj5979/kremistry
     restart: unless-stopped
     ports:
       - "5000:5000"   # registry API (docker login/push/pull)
       - "5001:5001"   # 콘솔 (UI + /api)
     environment:
-      KREMHUB_ADMIN_USER: admin
-      KREMHUB_ADMIN_PASSWORD: admin   # 첫 로그인 직후 변경 권장
+      KREMISTRY_ADMIN_USER: admin
+      KREMISTRY_ADMIN_PASSWORD: admin   # 첫 로그인 직후 변경 권장
     volumes:
-      - kremhub:/var/lib/registry
+      - kremistry:/var/lib/registry
 volumes:
-  kremhub:
+  kremistry:
 ```
 
 ```bash
@@ -420,7 +449,7 @@ docker compose up -d
 open http://localhost:5001        # 콘솔 (registry API: :5000)
 ```
 
-콘솔 DB는 기본적으로 볼륨 안 SQLite. postgres를 쓰려면 `KREMHUB_DATABASE_URL`을
+콘솔 DB는 기본적으로 볼륨 안 SQLite. postgres를 쓰려면 `KREMISTRY_DATABASE_URL`을
 설정한다 — 전체 예시는 이 레포의 [docker-compose.yml](docker-compose.yml) 참고.
 
 ### MySQL
@@ -433,16 +462,16 @@ ADMIN_PASSWORD=... MYSQL_PASSWORD=... docker compose -f docker-compose.mysql.yml
 ```
 
 ```
-KREMHUB_DATABASE_URL=mysql://kremhub:secret@db.internal:3306/kremhub?tls=true
+KREMISTRY_DATABASE_URL=mysql://kremistry:secret@db.internal:3306/kremistry?tls=true
 ```
 
 - 쿼리스트링에는 [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql#parameters)
   옵션(`tls`, `timeout` 등)과 세션 변수를 넣을 수 있다. `parseTime`, `loc=UTC`,
-  `time_zone`, `sql_mode`(strict, `ANSI_QUOTES`), `clientFoundRows`는 kremhub이 항상 직접 설정한다.
+  `time_zone`, `sql_mode`(strict, `ANSI_QUOTES`), `clientFoundRows`는 kremistry이 항상 직접 설정한다.
 - 테이블은 첫 기동 때 `utf8mb4_0900_bin`으로 만들어진다. 태그·이름 비교가 postgres처럼
   대소문자를 구분한다. 계정에는 `CREATE`, `ALTER`, `INDEX`, `REFERENCES`, `DROP`(백업 복원)과
   일반 데이터 권한이 필요하다.
-- kremhub 전용 database를 쓴다: `kremhub-backup`은 그 안의 모든 테이블을 덤프하고,
+- kremistry 전용 database를 쓴다: `kremistry-backup`은 그 안의 모든 테이블을 덤프하고,
   view·trigger·routine이 있으면 거부한다.
 - DB 엔진은 설치할 때 정한다. 운영 중인 설치를 SQLite·PostgreSQL·MySQL 사이에서 옮기는 것은
   지원하지 않는다.
@@ -454,8 +483,8 @@ KREMHUB_DATABASE_URL=mysql://kremhub:secret@db.internal:3306/kremhub?tls=true
 cd console/web && npm ci && npm run build && cd ../..
 
 go build -o bin/registry ./cmd/registry
-KREMHUB_SQLITE_PATH=/tmp/console.db \
-KREMHUB_ADMIN_USER=admin KREMHUB_ADMIN_PASSWORD=admin1234 \
+KREMISTRY_SQLITE_PATH=/tmp/console.db \
+KREMISTRY_ADMIN_USER=admin KREMISTRY_ADMIN_PASSWORD=admin1234 \
   ./bin/registry serve cmd/registry/config-dev.yml
 ```
 
@@ -465,23 +494,25 @@ UI 개발은 `cd console/web && npm run dev` — vite가 `/api`는 `:5001`로, `
 
 | 변수 | 설명 | 기본값 |
 |---|---|---|
-| `KREMHUB_DATABASE_URL` | DB 서버 접속 URL. `mysql://…`이면 MySQL, 그 외는 postgres | (없음 → sqlite) |
-| `KREMHUB_SQLITE_PATH` | sqlite 폴백 파일 경로 | `/var/lib/registry/console.db` |
-| `KREMHUB_ADMIN_USER` | 최초 기동 시 생성할 콘솔 관리자 id | `admin` |
-| `KREMHUB_ADMIN_PASSWORD` | 초기 관리자 비밀번호. 미설정 시 `admin/admin`으로 시작하고 **첫 로그인 때 비밀번호 변경을 강제** | `admin` |
-| `KREMHUB_JWT_SECRET` | 콘솔 세션 JWT 서명키 | (생성 후 DB 보관) |
-| `KREMHUB_CONSOLE_ADDR` | 콘솔 리슨 주소 | `:5001` |
-| `KREMHUB_REGISTRY_HOST` | 콘솔의 `docker login`/`pull` 예시와 복사되는 이미지 주소에 쓰는 레지스트리 주소. 리버스 프록시처럼 클라이언트가 다른 호스트·포트로 접속할 때 지정 | 콘솔 호스트명 + 레지스트리 리슨 포트 |
-| `KREMHUB_TRUSTED_PROXIES` | 비밀번호 없이 푸시할 IP를 판별할 때 `X-Forwarded-For`를 믿을 리버스 프록시의 IP/CIDR (쉼표로 구분) | (없음 → 프록시를 거친 요청은 허용되지 않음) |
+| `KREMISTRY_DATABASE_URL` | DB 서버 접속 URL. `mysql://…`이면 MySQL, 그 외는 postgres | (없음 → sqlite) |
+| `KREMISTRY_SQLITE_PATH` | sqlite 폴백 파일 경로 | `/var/lib/registry/console.db` |
+| `KREMISTRY_ADMIN_USER` | 최초 기동 시 생성할 콘솔 관리자 id | `admin` |
+| `KREMISTRY_ADMIN_PASSWORD` | 초기 관리자 비밀번호. 미설정 시 `admin/admin`으로 시작하고 **첫 로그인 때 비밀번호 변경을 강제** | `admin` |
+| `KREMISTRY_JWT_SECRET` | 콘솔 세션 JWT 서명키 | (생성 후 DB 보관) |
+| `KREMISTRY_CONSOLE_ADDR` | 콘솔 리슨 주소 | `:5001` |
+| `KREMISTRY_REGISTRY_HOST` | 콘솔의 `docker login`/`pull` 예시와 복사되는 이미지 주소에 쓰는 레지스트리 주소. 리버스 프록시처럼 클라이언트가 다른 호스트·포트로 접속할 때 지정 | 콘솔 호스트명 + 레지스트리 리슨 포트 |
+| `KREMISTRY_CONSOLE_URL` | 사람들이 콘솔을 여는 주소. 통합 로그인에 필요 | (없음) |
+| `KREMISTRY_OIDC_*` | 통합 로그인. [통합 로그인](#통합-로그인) 참고 | (없음 → 꺼짐) |
+| `KREMISTRY_TRUSTED_PROXIES` | 비밀번호 없이 푸시할 IP를 판별할 때 `X-Forwarded-For`를 믿을 리버스 프록시의 IP/CIDR (쉼표로 구분) | (없음 → 프록시를 거친 요청은 허용되지 않음) |
 
-`REGISTRY_*` 접두사는 upstream 설정 파서가 소비하므로 콘솔 변수는 `KREMHUB_*`를 쓴다.
+`REGISTRY_*` 접두사는 upstream 설정 파서가 소비하므로 콘솔 변수는 `KREMISTRY_*`를 쓴다.
 
 config.yml의 auth 섹션:
 
 ```yaml
 auth:
-  kremhub:
-    realm: kremhub
+  kremistry:
+    realm: kremistry
 ```
 
 ## GitHub Actions 연동
@@ -513,24 +544,49 @@ PATCH /api/secrets/{id}
 `none`과 `all`에서는 `pushRepositories`가 비어 있어야 한다. `selected`에서는 정확한
 repository 이름이 하나 이상 필요하며 중복 이름은 정규화 과정에서 제거된다.
 
+## 통합 로그인
+
+[authentik](https://goauthentik.io) 같은 OpenID Connect 서비스로 콘솔에 로그인할 수 있다.
+비밀번호 로그인도 그대로 쓸 수 있다.
+
+1. authentik에서 OAuth2/OpenID 프로바이더(confidential, 서명 키 지정, `openid`·`profile` 스코프)를
+   만들고 리디렉션 URI를 strict로 `https://<콘솔>/api/auth/oidc/callback`에 맞춘 뒤 애플리케이션에 연결한다.
+2. 다음 환경변수를 넣고 기동한다.
+
+```yaml
+KREMISTRY_CONSOLE_URL: https://registry-console.example.com
+KREMISTRY_OIDC_ISSUER: https://auth.example.com/application/o/kremistry/
+KREMISTRY_OIDC_CLIENT_ID: ...
+KREMISTRY_OIDC_CLIENT_SECRET: ...
+KREMISTRY_OIDC_NAME: authentik             # 로그인 버튼에 표시
+KREMISTRY_OIDC_ADMIN_GROUPS: authentik Admins
+KREMISTRY_OIDC_DEVELOPER_GROUPS: developers  # 둘 다 쉼표로 구분
+```
+
+- 위 그룹에 속한 사람은 처음 로그인할 때 콘솔 계정이 생긴다. 역할은 로그인할 때마다 그룹을 따르고,
+  해당하는 그룹이 없어지면 접근이 끊긴다.
+- 아이디가 같다고 기존 비밀번호 계정을 넘겨주지 않는다. 비밀번호로 한 번 로그인한 뒤
+  **내 계정 → 통합 로그인**에서 연결한다. 이 계정의 역할은 콘솔에서 정한 그대로다.
+- 통합 로그인은 콘솔에만 적용된다. `docker login`은 계속 레지스트리 시크릿을 쓴다.
+
 ## Dotgan에서 업그레이드
 
-Kremhub은 Dotgan의 새 이름이다. 이미지를 `nyj5979/kremhub`으로 바꾸면 기존 설치가 그대로 동작한다.
+Kremistry는 Dotgan의 새 이름이다. 이미지를 `nyj5979/kremistry`로 바꾸면 기존 설치가 그대로 동작한다.
 
 | 이전 이름 | 변경 후 |
 |---|---|
-| `DOTGAN_*` 환경변수 | `KREMHUB_*`가 없으면 계속 읽는다. 기동 시 경고 로그가 남는다 |
+| `DOTGAN_*` 환경변수 | `KREMISTRY_*`가 없으면 계속 읽는다. 기동 시 경고 로그가 남는다 |
 | `auth: dotgan:`, `dotgan-quota` 미들웨어 | 계속 허용 |
-| `dotgan-backup`과 그것으로 만든 MySQL 백업 | 명령은 `kremhub-backup` 링크이고, 이전 백업도 복원된다 |
-| 웹훅 헤더 `X-Dotgan-Event`, `X-Dotgan-Signature` | `X-Kremhub-*`와 함께 계속 전송 |
+| `dotgan-backup`과 그것으로 만든 MySQL 백업 | 명령은 `kremistry-backup` 링크이고, 이전 백업도 복원된다 |
+| 웹훅 헤더 `X-Dotgan-Event`, `X-Dotgan-Signature` | `X-Kremistry-*`와 함께 계속 전송 |
 
-- **볼륨, DB, DB 사용자 이름은 바꾸지 않는다.** 이 저장소의 compose 파일은 셋 다 `kremhub`으로
+- **볼륨, DB, DB 사용자 이름은 바꾸지 않는다.** 이 저장소의 compose 파일은 셋 다 `kremistry`로
   바뀌었으므로, 기존 스택은 이전 값을 유지해야 한다. 바꾸면 빈 상태로 시작한다.
 - 세션 쿠키 이름이 바뀌어 운영자는 한 번 다시 로그인한다. 레지스트리 시크릿, 로봇, 신뢰 IP는 그대로다.
 
 ## htpasswd에서 마이그레이션
 
-1. 기존 config의 `auth: htpasswd:` → `auth: kremhub:` (위 참고)
+1. 기존 config의 `auth: htpasswd:` → `auth: kremistry:` (위 참고)
 2. 기동 후 콘솔에서 계정 재발급 — htpasswd의 비밀번호는 가져올 수 없다 (같은 bcrypt라도 정책상 재발급)
 3. CI/배포 호스트의 secret 교체
 
@@ -539,7 +595,7 @@ Kremhub은 Dotgan의 새 이름이다. 이미지를 `nyj5979/kremhub`으로 바�
 ## upstream 추종
 
 모듈 경로(`github.com/distribution/distribution/v3`)는 그대로 유지한다. 우리 변경은
-신규 디렉토리(`console/`, `registry/auth/kremhub/`)에 격리되어 있고, upstream 파일 수정은
+신규 디렉토리(`console/`, `registry/auth/kremistry/`)에 격리되어 있고, upstream 파일 수정은
 `cmd/registry/main.go`(blank import), `Dockerfile`(web 스테이지), `cmd/registry/config-*.yml`,
 `registry/auth/htpasswd/` 삭제뿐이다.
 
@@ -547,7 +603,7 @@ Kremhub은 Dotgan의 새 이름이다. 이미지를 `nyj5979/kremhub`으로 바�
 git fetch upstream --tags
 git merge v3.2.0 --allow-unrelated-histories   # 히스토리를 squash했으므로. 충돌 지점은 위 파일들 정도
 go mod vendor            # vendor 동기화
-go test ./console/... ./registry/auth/kremhub/
+go test ./console/... ./registry/auth/kremistry/
 ```
 
 ## 구조 (신규 코드)
@@ -560,7 +616,7 @@ console/
 ├── session/              # JWT + console_session + 인프로세스 캐시
 ├── api/                  # secrets / users / sessions / repositories 핸들러
 └── web/                  # React 19 + TS + Vite + Tailwind, go:embed all:dist
-registry/auth/kremhub/
+registry/auth/kremistry/
 ├── access.go             # AccessController — Basic → DB 검증 → pull/push 판정
 └── cache.go              # 검증 캐시(TTL 5m) + Invalidate + 시스템 credential
 ```
@@ -568,19 +624,19 @@ registry/auth/kremhub/
 ## 테스트
 
 ```bash
-go test ./console/... ./registry/auth/kremhub/
+go test ./console/... ./registry/auth/kremistry/
 ```
 
 - auth: `none`/`all`/선택 repository 정확 일치 push 판정, 비활성 계정 거부,
   캐시 무효화, repository 간 blob mount, 시스템 credential
 - store: sqlite 마이그레이션·CRUD·세션 라이프사이클 (postgres는 동일한 포터블 SQL + rebind 테스트로 커버).
-  `KREMHUB_TEST_MYSQL_ADMIN_URL`을 주면 store 전체 테스트와 백업 왕복 테스트가 그 서버의 새 MySQL
+  `KREMISTRY_TEST_MYSQL_ADMIN_URL`을 주면 store 전체 테스트와 백업 왕복 테스트가 그 서버의 새 MySQL
   database에서 돈다:
 
   ```bash
-  docker run -d --name kremhub-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
-  KREMHUB_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
-    go test ./console/store/ ./cmd/kremhub-backup/
+  docker run -d --name kremistry-mysql -e MYSQL_ROOT_PASSWORD=root -p 3306:3306 mysql:8.4
+  KREMISTRY_TEST_MYSQL_ADMIN_URL=mysql://root:root@127.0.0.1:3306/mysql \
+    go test ./console/store/ ./cmd/kremistry-backup/
   ```
 - session: 만료·폐기·비밀번호 변경 시 타 세션 무효화, JWT 시크릿 재기동 유지
 

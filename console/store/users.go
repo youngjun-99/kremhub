@@ -38,9 +38,13 @@ type ConsoleUser struct {
 	PasswordChangedAt  time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	// SSO reports whether a single sign-on identity is linked. An account
+	// created by single sign-on has no password (PasswordHash is empty).
+	SSO bool
 }
 
-const userColumns = `id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at`
+const userColumns = `id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at,
+	EXISTS (SELECT 1 FROM console_identity WHERE console_identity.user_id = console_user.id)`
 
 func scanUser(row interface{ Scan(...any) error }) (*ConsoleUser, error) {
 	var (
@@ -48,7 +52,7 @@ func scanUser(row interface{ Scan(...any) error }) (*ConsoleUser, error) {
 		changedAt, createdAt, updatedAt timestamp
 	)
 	if err := row.Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.Role, &u.PasswordHash,
-		&u.MustChangePassword, &changedAt, &createdAt, &updatedAt); err != nil {
+		&u.MustChangePassword, &changedAt, &createdAt, &updatedAt, &u.SSO); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -60,8 +64,17 @@ func scanUser(row interface{ Scan(...any) error }) (*ConsoleUser, error) {
 	return &u, nil
 }
 
-// CreateUser inserts a console user. ID/timestamps are filled in.
-func (s *Store) CreateUser(ctx context.Context, u *ConsoleUser) error {
+const insertUserSQL = `INSERT INTO console_user
+		(id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+func insertUserArgs(u *ConsoleUser) []any {
+	return []any{u.ID, u.Username, u.Email, u.DisplayName, u.Role, u.PasswordHash, u.MustChangePassword,
+		u.PasswordChangedAt, u.CreatedAt, u.UpdatedAt}
+}
+
+// prepareUser normalizes a new user and fills in its ID and timestamps.
+func prepareUser(u *ConsoleUser) error {
 	u.Username = strings.ToLower(strings.TrimSpace(u.Username))
 	u.Email = strings.ToLower(strings.TrimSpace(u.Email))
 	if u.Role == "" {
@@ -77,11 +90,15 @@ func (s *Store) CreateUser(ctx context.Context, u *ConsoleUser) error {
 	u.CreatedAt = now
 	u.UpdatedAt = now
 	u.PasswordChangedAt = now
-	_, err := s.exec(ctx, `INSERT INTO console_user
-		(id, username, email, display_name, role, password_hash, must_change_password, password_changed_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.ID, u.Username, u.Email, u.DisplayName, u.Role, u.PasswordHash, u.MustChangePassword,
-		u.PasswordChangedAt, u.CreatedAt, u.UpdatedAt)
+	return nil
+}
+
+// CreateUser inserts a console user. ID/timestamps are filled in.
+func (s *Store) CreateUser(ctx context.Context, u *ConsoleUser) error {
+	if err := prepareUser(u); err != nil {
+		return err
+	}
+	_, err := s.exec(ctx, insertUserSQL, insertUserArgs(u)...)
 	return err
 }
 
@@ -222,8 +239,10 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	if err := requireRowAffected(res); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, s.rebind(`DELETE FROM console_session WHERE user_id = ?`), id); err != nil {
-		return err
+	for _, table := range []string{"console_session", "console_identity"} {
+		if _, err = tx.ExecContext(ctx, s.rebind(`DELETE FROM `+table+` WHERE user_id = ?`), id); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

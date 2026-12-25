@@ -13,12 +13,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	registryclient "github.com/distribution/distribution/v3/internal/client"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
-	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
+	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
 	"github.com/distribution/reference"
 )
 
@@ -35,7 +36,7 @@ type authenticatedRoundTripper struct{ next http.RoundTripper }
 func (t authenticatedRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	clone := r.Clone(r.Context())
 	clone.Header = r.Header.Clone()
-	clone.SetBasicAuth(kremhubauth.SystemCredential())
+	clone.SetBasicAuth(kremistryauth.SystemCredential())
 	return t.next.RoundTrip(clone)
 }
 
@@ -60,7 +61,7 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, " +
 	"application/vnd.docker.distribution.manifest.v2+json"
 
 func (c *registryClient) do(r *http.Request) (*http.Response, error) {
-	r.SetBasicAuth(kremhubauth.SystemCredential())
+	r.SetBasicAuth(kremistryauth.SystemCredential())
 	return c.http.Do(r)
 }
 
@@ -352,7 +353,35 @@ func (h *Handler) handleListRepositories(w http.ResponseWriter, r *http.Request)
 	if repos == nil {
 		repos = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repositories": repos})
+	writeJSON(w, http.StatusOK, map[string]any{"repositories": repos, "tagCounts": h.tagCounts(repos)})
+}
+
+// tagCounts reads how many tags each repository has, a few at a time. A
+// repository whose tags cannot be read is left out.
+func (h *Handler) tagCounts(repos []string) map[string]int {
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		slots  = make(chan struct{}, 8)
+		counts = make(map[string]int, len(repos))
+	)
+	for _, repo := range repos {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			tags, err := h.registry.tags(repo)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			counts[repo] = len(tags)
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return counts
 }
 
 func (h *Handler) handleListTags(w http.ResponseWriter, r *http.Request) {

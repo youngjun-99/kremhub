@@ -14,8 +14,8 @@ http:
   headers:
     X-Content-Type-Options: [nosniff]
 auth:
-  kremhub:
-    realm: kremhub
+  kremistry:
+    realm: kremistry
 health:
   storagedriver:
     enabled: true

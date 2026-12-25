@@ -14,7 +14,7 @@ import {
 
 export type Lang = "en" | "ko";
 
-const STORAGE_KEY = "kremhub_lang";
+const STORAGE_KEY = "kremistry_lang";
 
 const en = {
   // login
@@ -71,7 +71,7 @@ const en = {
   // secrets
   secretsTitle: "Secrets",
   secretsDesc:
-    "docker login accounts for CI and deploy hosts. Kremhub generates each password and shows it once.",
+    "docker login accounts for CI and deploy hosts. Kremistry generates each password and shows it once.",
   issueSecret: "Issue secret",
   secretsEmpty: "No secrets yet. Issue one so CI can run docker login.",
   account: "Account",
@@ -131,7 +131,7 @@ const en = {
 
   // repositories
   reposTitle: "Repositories",
-  reposDesc: "Images in this registry. Pick a repository to see its tags.",
+  reposDesc: "Every image in this registry, grouped by the first part of its name",
   reposEmpty: "The registry is empty. Push an image and it shows up here.",
   repository: "Repository",
   repositories: "Repositories",
@@ -206,7 +206,7 @@ const en = {
     "Audit log entries older than this are deleted automatically.",
   repoMaxImages: "Max images per repository (0 = unlimited)",
   repoMaxImagesHint:
-    "When a repository goes over the limit, Kremhub deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
+    "When a repository goes over the limit, Kremistry deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
   imageLimit: "Image limit",
   useDefault: "Use default",
   defaultWord: "Default",
@@ -220,7 +220,7 @@ const en = {
   robotsEmpty: "No robot accounts",
   createRobot: "Create robot",
   robotTokenTitle: "Robot token",
-  robotTokenOnce: "Shown once. Save it now; Kremhub keeps only a hash.",
+  robotTokenOnce: "Shown once. Save it now; Kremistry keeps only a hash.",
   revokeRobotWarn: "Revokes this robot account right away. Anything using its token stops working.",
 
   // policies and operations
@@ -257,7 +257,7 @@ const en = {
   trustedIpDeleteWarn: "Clients at this address need docker login again right away.",
   trustedIpCurrent: "Your current IP, as the console sees it:",
   trustedIpUnknown:
-    "Your IP can't be verified. If a reverse proxy is in front, set KREMHUB_TRUSTED_PROXIES to its address.",
+    "Your IP can't be verified. If a reverse proxy is in front, set KREMISTRY_TRUSTED_PROXIES to its address.",
   retentionTitle: "Tag retention",
   retentionDesc:
     "Untag old pushes automatically, then remove manifests that stay untagged",
@@ -400,7 +400,7 @@ const en = {
   trivyReadyHint:
     "The operator-configured Trivy path and registry target are ready.",
   trivyUnavailableHint:
-    "Configure both KREMHUB_TRIVY_PATH and KREMHUB_SCAN_REGISTRY on the server. Kremhub never downloads a scanner at runtime.",
+    "Configure both KREMISTRY_TRIVY_PATH and KREMISTRY_SCAN_REGISTRY on the server. Kremistry never downloads a scanner at runtime.",
   scanSettings: "Scan settings",
   scanOnPush: "Scan on push",
   gcScheduleEnabled: "Run on schedule",
@@ -500,9 +500,35 @@ const en = {
   moreActions: "More actions",
   floorTitle: "Where the space goes",
   floorOther: "Other repositories",
-  loginLead: "Every image on its own bay",
-  loginLeadDesc: "Push, pull and protect your container images from one place you run yourself.",
+  loginLead: "Every container image, on one table",
+  loginLeadDesc: "A Docker registry you run yourself. Repositories, access and storage are managed from this console.",
   notNumber: "Enter a whole number in range",
+
+  // elements
+  tagCount: "Tags",
+  tileLegend: "The number in the corner is how many tags a repository has.",
+  ungrouped: "No group",
+  neighbours: "repositories",
+  clearSearch: "Clear search",
+
+  // single sign-on
+  ssoSignIn: "Continue with {name}",
+  ssoOr: "or use a console password",
+  ssoUnavailable: "The sign-in service did not answer. Try again shortly, or use a password.",
+  ssoExpired: "The sign-in took too long or was started in another window. Try again.",
+  ssoFailed: "The sign-in could not be verified. Try again, and check the server log if it keeps failing.",
+  ssoDenied: "This account has no access to the console. Ask an administrator to add you to a group.",
+  ssoUsernameTaken:
+    "A console account already uses this username. Sign in with its password, then connect single sign-on under My account.",
+  ssoIdentityTaken: "That sign-in account is already connected to another console account.",
+  ssoLinked: "Single sign-on is connected. You can use it from the next sign-in.",
+  ssoTab: "Single sign-on",
+  ssoConnectedDesc: "Connected. You can sign in without a console password.",
+  ssoNotConnectedDesc: "Connect your account to sign in without a console password. Your role stays the same.",
+  ssoOnlyDesc: "This account was created by single sign-on. Its role follows your groups there.",
+  ssoConnect: "Connect",
+  ssoDisconnect: "Disconnect",
+  ssoRoleHint: "Set by single sign-on groups",
 };
 
 const ko: typeof en = {
@@ -560,7 +586,7 @@ const ko: typeof en = {
   // secrets
   secretsTitle: "시크릿",
   secretsDesc:
-    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Kremhub이 만들고 한 번만 보여 줍니다.",
+    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Kremistry가 만들고 한 번만 보여 줍니다.",
   issueSecret: "시크릿 발급",
   secretsEmpty: "발급한 시크릿이 없습니다. 시크릿을 발급해야 CI가 docker login을 할 수 있습니다.",
   account: "계정",
@@ -622,7 +648,7 @@ const ko: typeof en = {
 
   // repositories
   reposTitle: "저장소",
-  reposDesc: "이 레지스트리에 있는 이미지입니다. 저장소를 고르면 태그를 볼 수 있습니다.",
+  reposDesc: "이 레지스트리의 모든 이미지를 이름 앞부분으로 묶어 보여 줍니다",
   reposEmpty: "레지스트리가 비어 있습니다. 이미지를 push하면 여기에 나타납니다.",
   repository: "저장소",
   repositories: "저장소",
@@ -745,7 +771,7 @@ const ko: typeof en = {
   trustedIpDeleteWarn: "이 IP에서는 바로 다시 docker login이 필요해집니다.",
   trustedIpCurrent: "콘솔에서 확인한 현재 내 IP:",
   trustedIpUnknown:
-    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 KREMHUB_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
+    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 KREMISTRY_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
   retentionTitle: "태그 리텐션",
   retentionDesc:
     "오래된 push 태그를 자동으로 떼고, 태그 없이 남은 manifest를 삭제합니다",
@@ -887,7 +913,7 @@ const ko: typeof en = {
   trivyReadyHint:
     "운영자가 지정한 Trivy 경로와 레지스트리 대상이 준비되었습니다.",
   trivyUnavailableHint:
-    "서버에 KREMHUB_TRIVY_PATH와 KREMHUB_SCAN_REGISTRY를 모두 설정하세요. Kremhub은 실행 중 스캐너를 내려받지 않습니다.",
+    "서버에 KREMISTRY_TRIVY_PATH와 KREMISTRY_SCAN_REGISTRY를 모두 설정하세요. Kremistry는 실행 중 스캐너를 내려받지 않습니다.",
   scanSettings: "스캔 설정",
   scanOnPush: "push할 때 스캔",
   gcScheduleEnabled: "일정대로 실행",
@@ -986,9 +1012,35 @@ const ko: typeof en = {
   moreActions: "더 보기",
   floorTitle: "공간을 쓰는 저장소",
   floorOther: "그 밖의 저장소",
-  loginLead: "이미지마다 제자리에",
-  loginLeadDesc: "컨테이너 이미지를 올리고, 받고, 지키는 일을 직접 운영하는 한곳에서 합니다.",
+  loginLead: "컨테이너 이미지를 한눈에 보는 레지스트리",
+  loginLeadDesc: "직접 운영하는 Docker 레지스트리입니다. 저장소와 접근 권한, 저장 공간을 이 콘솔에서 관리합니다.",
   notNumber: "범위 안의 정수를 입력하세요",
+
+  // elements
+  tagCount: "태그",
+  tileLegend: "모서리의 숫자는 저장소에 있는 태그 수입니다.",
+  ungrouped: "그룹 없음",
+  neighbours: "저장소",
+  clearSearch: "검색어 지우기",
+
+  // single sign-on
+  ssoSignIn: "{name} 계정으로 로그인",
+  ssoOr: "또는 콘솔 비밀번호로 로그인",
+  ssoUnavailable: "로그인 서비스가 응답하지 않습니다. 잠시 뒤 다시 시도하거나 비밀번호로 로그인하세요.",
+  ssoExpired: "로그인 시간이 지났거나 다른 창에서 시작한 로그인입니다. 다시 시도하세요.",
+  ssoFailed: "로그인을 확인하지 못했습니다. 다시 시도하고, 계속 실패하면 서버 로그를 확인하세요.",
+  ssoDenied: "이 계정에는 콘솔 접근 권한이 없습니다. 관리자에게 그룹 추가를 요청하세요.",
+  ssoUsernameTaken:
+    "같은 아이디의 콘솔 계정이 이미 있습니다. 비밀번호로 로그인한 뒤 내 계정에서 통합 로그인을 연결하세요.",
+  ssoIdentityTaken: "이미 다른 콘솔 계정에 연결된 로그인 계정입니다.",
+  ssoLinked: "통합 로그인을 연결했습니다. 다음 로그인부터 사용할 수 있습니다.",
+  ssoTab: "통합 로그인",
+  ssoConnectedDesc: "연결되어 있습니다. 콘솔 비밀번호 없이 로그인할 수 있습니다.",
+  ssoNotConnectedDesc: "계정을 연결하면 콘솔 비밀번호 없이 로그인할 수 있습니다. 역할은 바뀌지 않습니다.",
+  ssoOnlyDesc: "통합 로그인으로 만든 계정입니다. 역할은 로그인 서비스의 그룹을 따릅니다.",
+  ssoConnect: "연결",
+  ssoDisconnect: "연결 해제",
+  ssoRoleHint: "통합 로그인 그룹에 따라 정해집니다",
 };
 
 const dicts: Record<Lang, typeof en> = { en, ko };

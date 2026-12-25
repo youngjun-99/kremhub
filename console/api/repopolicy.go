@@ -124,7 +124,7 @@ func (h *Handler) EnforceRepoLimits(ctx context.Context) (int, error) {
 		}
 		n, err := h.enforceRepo(repo, limit)
 		if err != nil {
-			logrus.Warnf("kremhub: retention for %s: %v", repo, err)
+			logrus.Warnf("kremistry: retention for %s: %v", repo, err)
 			continue
 		}
 		total += n
@@ -203,7 +203,7 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 			continue
 		}
 		if err := h.registry.deleteDigest(repo, img.digest); err != nil {
-			logrus.Warnf("kremhub: retention delete %s@%s: %v", repo, img.digest, err)
+			logrus.Warnf("kremistry: retention delete %s@%s: %v", repo, img.digest, err)
 			continue
 		}
 		deleted++
@@ -214,7 +214,7 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		})
 		registryevents.Emit(registryevents.Event{Type: "retention", Repository: repo, Digest: img.digest, Detail: "deleted"})
 		remaining--
-		logrus.Infof("kremhub: retention removed %s@%s (tags %v, limit %d)", repo, img.digest[:19], img.tags, limit)
+		logrus.Infof("kremistry: retention removed %s@%s (tags %v, limit %d)", repo, img.digest[:19], img.tags, limit)
 	}
 	return deleted, nil
 }

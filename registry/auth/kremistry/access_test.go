@@ -1,4 +1,4 @@
-package kremhub
+package kremistry
 
 import (
 	"context"
@@ -354,7 +354,7 @@ func TestPullIsAlwaysGranted(t *testing.T) {
 }
 
 func TestLegacyAuthNameStillWorks(t *testing.T) {
-	for _, name := range []string{"kremhub", "dotgan"} {
+	for _, name := range []string{"kremistry", "dotgan"} {
 		if _, err := auth.GetAccessController(name, map[string]any{}); err == nil || !strings.Contains(err.Error(), "realm") {
 			t.Errorf("auth %q must be registered and ask for a realm, got %v", name, err)
 		}

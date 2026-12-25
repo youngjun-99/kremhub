@@ -1,4 +1,4 @@
-package kremhub
+package kremistry
 
 import (
 	"context"

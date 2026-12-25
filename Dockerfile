@@ -13,10 +13,10 @@ ARG ALPINE_VERSION=3.23
 # It must be a valid tag in the docker.io/tonistiigi/xx image repository.
 ARG XX_VERSION=1.9.0
 
-# NODE_VERSION sets the node base image used to build the whatno console UI.
+# NODE_VERSION sets the node base image used to build the console UI.
 ARG NODE_VERSION=22
 
-# whatno console UI — built first, embedded into the Go binary via go:embed.
+# console UI — built first, embedded into the Go binary via go:embed.
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web
 WORKDIR /web
 COPY console/web/package.json console/web/package-lock.json ./
@@ -49,13 +49,13 @@ RUN --mount=type=bind,target=/src \
     --mount=target=/go/pkg/mod,type=cache \
     --mount=type=bind,source=/tmp/.ldflags,target=/tmp/.ldflags,from=version \
       set -x ; xx-go build -tags "${BUILDTAGS}" -trimpath -ldflags "$(cat /tmp/.ldflags) ${LDFLAGS}" -o /usr/bin/registry ./cmd/registry \
-      && xx-go build -tags "${BUILDTAGS}" -trimpath -ldflags "${LDFLAGS}" -o /usr/bin/kremhub-backup ./cmd/kremhub-backup \
+      && xx-go build -tags "${BUILDTAGS}" -trimpath -ldflags "${LDFLAGS}" -o /usr/bin/kremistry-backup ./cmd/kremistry-backup \
       && xx-verify --static /usr/bin/registry \
-      && xx-verify --static /usr/bin/kremhub-backup
+      && xx-verify --static /usr/bin/kremistry-backup
 
 FROM scratch AS binary
 COPY --from=build /usr/bin/registry /
-COPY --from=build /usr/bin/kremhub-backup /
+COPY --from=build /usr/bin/kremistry-backup /
 
 FROM base AS releaser
 ARG TARGETOS
@@ -67,7 +67,7 @@ RUN --mount=from=binary,target=/build \
     --mount=type=bind,source=/tmp/.version,target=/tmp/.version,from=version \
       VERSION=$(cat /tmp/.version) \
       && mkdir -p /out \
-      && cp /build/registry /build/kremhub-backup /src/README.md /src/LICENSE . \
+      && cp /build/registry /build/kremistry-backup /src/README.md /src/LICENSE . \
       && tar -czvf "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz" * \
       && sha256sum -z "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz" | awk '{ print $1 }' > "/out/registry_${VERSION#v}_${TARGETOS}_${TARGETARCH}${TARGETVARIANT}.tar.gz.sha256"
 
@@ -78,12 +78,12 @@ FROM alpine:${ALPINE_VERSION}
 RUN apk add --no-cache ca-certificates postgresql-client
 COPY cmd/registry/config-dev.yml /etc/distribution/config.yml
 COPY --from=binary /registry /bin/registry
-COPY --from=binary /kremhub-backup /bin/kremhub-backup
+COPY --from=binary /kremistry-backup /bin/kremistry-backup
 # The name scripts used before the project was renamed.
-RUN ln -s kremhub-backup /bin/dotgan-backup
+RUN ln -s kremistry-backup /bin/dotgan-backup
 VOLUME ["/var/lib/registry"]
 ENV OTEL_TRACES_EXPORTER=none
-# 5000: registry API (/v2), 5001: kremhub console (UI + /api)
+# 5000: registry API (/v2), 5001: kremistry console (UI + /api)
 EXPOSE 5000 5001
 # /healthz (console port) checks process + console database connectivity.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \

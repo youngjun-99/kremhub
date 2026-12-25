@@ -1,7 +1,8 @@
 import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { type FormEvent, useState } from "react";
+import { Text } from "@astryxdesign/core/Text";
+import { type FormEvent, useEffect, useState } from "react";
 import { api, formatDate, type User } from "../api";
 import { useLang } from "../i18n";
 import { validConsolePassword } from "../password";
@@ -26,6 +27,10 @@ export function AccountModal({
   const [username, setUsername] = useState(me.username);
   const [displayName, setDisplayName] = useState(me.displayName);
   const draft = usePasswordDraft();
+  const [sso, setSso] = useState("");
+  useEffect(() => {
+    api.authMethods().then((r) => setSso(r.sso)).catch(() => {});
+  }, []);
   const changed = username !== me.username || displayName !== me.displayName;
 
   // wraps a mutation: clears banners, reports success or the error, refreshes /me
@@ -57,11 +62,44 @@ export function AccountModal({
         }}
       >
         <Tab value="info" label={t("accountInfoTab")} />
-        <Tab value="password" label={t("accountPasswordTab")} />
+        {me.hasPassword && <Tab value="password" label={t("accountPasswordTab")} />}
+        {sso && <Tab value="sso" label={t("ssoTab")} />}
       </TabList>
       <ErrorLine error={error} />
       {success && <Notice>{success}</Notice>}
-      {tab === "info" ? (
+      {tab === "sso" ? (
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={run(async () => {
+            if (me.sso) {
+              await api.unlinkSso();
+              return;
+            }
+            window.location.assign((await api.linkSso()).url);
+          }, me.sso ? t("accountUpdatedOk") : "")}
+        >
+          <div className="flex flex-col gap-1">
+            <Text type="label">{sso}</Text>
+            <Text type="body" color="secondary" as="p">
+              {!me.hasPassword
+                ? t("ssoOnlyDesc")
+                : me.sso
+                  ? t("ssoConnectedDesc")
+                  : t("ssoNotConnectedDesc")}
+            </Text>
+          </div>
+          {me.hasPassword && (
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant={me.sso ? "secondary" : "primary"}
+                label={me.sso ? t("ssoDisconnect") : t("ssoConnect")}
+                isLoading={busy}
+              />
+            </div>
+          )}
+        </form>
+      ) : tab === "info" ? (
         <form
           className="flex flex-col gap-5"
           onSubmit={run(
@@ -82,9 +120,11 @@ export function AccountModal({
           <MetadataList>
             <MetadataListItem label={t("role")}>{me.role}</MetadataListItem>
             <MetadataListItem label={t("created")}>{formatDate(me.createdAt)}</MetadataListItem>
-            <MetadataListItem label={t("passwordChanged")}>
-              {formatDate(me.passwordChangedAt)}
-            </MetadataListItem>
+            {me.hasPassword && (
+              <MetadataListItem label={t("passwordChanged")}>
+                {formatDate(me.passwordChangedAt)}
+              </MetadataListItem>
+            )}
           </MetadataList>
           <div className="flex justify-end">
             <Button

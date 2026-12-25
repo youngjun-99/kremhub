@@ -13,10 +13,16 @@
 
 :root {
   color-scheme: light;
-  --kh-tape: oklch(86% 0.16 95);
-  --kh-ink: oklch(20% 0.006 260);
-  --kh-field: oklch(23% 0.006 260);
-  --kh-page: light-dark(oklch(98.2% 0.002 260), oklch(18% 0.006 260));
+  --ks-tape: oklch(86% 0.16 95);
+  --ks-ink: oklch(20% 0.006 260);
+  --ks-field: oklch(23% 0.006 260);
+  --ks-tape-pressed: oklch(80% 0.16 92);
+  --ks-field-ink: oklch(98.2% 0.002 260);
+  --ks-field-muted: oklch(80% 0.005 260);
+  --ks-field-faint: oklch(66% 0.005 260);
+  --ks-field-rule: oklch(34% 0.006 260);
+  --ks-page: light-dark(oklch(98.2% 0.002 260), oklch(20.5% 0.006 260));
+  --ks-rail: light-dark(oklch(96% 0.003 260), oklch(18% 0.006 260));
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -25,7 +31,7 @@
 @layer base {
   html,
   body {
-    background: var(--kh-page);
+    background: var(--ks-page);
   }
   body {
     min-width: 320px;
@@ -37,8 +43,8 @@
     overflow-wrap: anywhere;
   }
   ::selection {
-    background: var(--kh-tape);
-    color: var(--kh-ink);
+    background: var(--ks-tape);
+    color: var(--ks-ink);
   }
 }
 
@@ -62,60 +68,147 @@
     overflow: hidden;
   }
 
-  /* Where you are: a raised step in the rail, its icon painted yellow. */
+  /* Where you are: the item is painted yellow, like the open repository. */
   .astryx-side-nav-item[data-selected] {
-    background: oklch(33% 0.006 260);
+    background: var(--ks-tape);
+    color: var(--ks-ink);
+    --color-text-primary: var(--ks-ink);
+    --color-text-accent: var(--ks-ink);
+    --color-icon-primary: var(--ks-ink);
+    --color-icon-accent: var(--ks-ink);
   }
-  .astryx-side-nav-item[data-selected] svg {
-    color: var(--kh-tape);
+  .astryx-side-nav-item[data-selected] :is(svg, span) {
+    color: var(--ks-ink);
   }
 
-  .repo-link {
-    display: flex;
-    min-height: 34px;
-    align-items: center;
-    padding: 6px 12px;
-    border-radius: var(--radius-element);
-    font-family: var(--font-family-code);
-    font-size: 13px;
-    color: var(--color-text-secondary);
-    transition: background-color var(--duration-fast) var(--ease-standard);
-  }
-  .repo-link[aria-current="page"] {
-    background: var(--color-accent-muted);
-    color: var(--color-text-primary);
-    font-weight: 500;
-  }
-  .repo-link:focus-visible,
-  .folder-toggle:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -2px;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .repo-link:hover:not([aria-current="page"]),
-    .folder-toggle:hover {
-      background: var(--color-overlay-hover);
-      color: var(--color-text-primary);
-    }
-  }
-  .folder-toggle {
-    display: flex;
-    width: 100%;
+  .back-link {
+    display: inline-flex;
     min-height: 32px;
     align-items: center;
     gap: 8px;
-    padding: 4px 12px 4px 8px;
+    align-self: flex-start;
     border-radius: var(--radius-element);
     color: var(--color-text-secondary);
-    font-size: 13px;
-    font-weight: 600;
-    text-align: start;
-    cursor: pointer;
+    font-size: 14px;
+  }
+  .back-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .back-link:hover {
+      color: var(--color-text-primary);
+    }
   }
   @media (pointer: coarse) {
-    .repo-link,
-    .folder-toggle {
+    .back-link {
       min-height: 44px;
+    }
+  }
+
+  /* ── repositories as elements ── */
+  .element {
+    display: flex;
+    height: 128px;
+    min-width: 0;
+    flex-direction: column;
+    padding: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-element);
+    background: var(--color-background-surface);
+    color: var(--color-text-primary);
+    touch-action: manipulation;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+  .element-symbol {
+    margin-block: auto;
+    font-size: 36px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .element-name {
+    font-size: 24px;
+    line-height: 32px;
+  }
+  .element-empty {
+    border-style: dashed;
+    background: transparent;
+    color: var(--color-text-secondary);
+  }
+  .element-here {
+    width: 80px;
+    height: 80px;
+    flex-shrink: 0;
+    align-items: center;
+    border-color: transparent;
+    background: var(--ks-tape);
+    color: var(--ks-ink);
+  }
+  a.element:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.element:hover {
+      border-color: var(--ks-tape);
+      background: var(--ks-tape);
+      color: var(--ks-ink);
+    }
+  }
+  a.element:active {
+    border-color: var(--ks-tape-pressed);
+    background: var(--ks-tape-pressed);
+    color: var(--ks-ink);
+  }
+
+  /* Each group is a column of the table, four tiles deep. */
+  .element-table {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 32px 24px;
+  }
+  .element-group {
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .element-column {
+    display: grid;
+    grid-auto-columns: 144px;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--rows), auto);
+    gap: 4px;
+  }
+  .element-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 144px);
+    gap: 4px;
+  }
+  @media (max-width: 767px) {
+    .element-table {
+      flex-flow: column nowrap;
+      align-items: stretch;
+    }
+    .element-column,
+    .element-row {
+      grid-auto-flow: row;
+      grid-template-rows: none;
+      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    }
+    .element {
+      height: 112px;
+    }
+    .element-here {
+      width: 64px;
+      height: 64px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .element {
+      transition: none;
     }
   }
 }
@@ -137,47 +230,59 @@
     }
   }
 
-  .mark-stem {
-    fill: currentColor;
+  .page-notice {
+    width: 100%;
+    max-width: 1360px;
+    margin-inline: auto;
+    padding: 24px 32px 0;
   }
-  .mark-arm {
-    fill: light-dark(oklch(72% 0.16 82), oklch(86% 0.16 95));
+  @media (max-width: 767px) {
+    .page-notice {
+      padding: 16px 16px 0;
+    }
+  }
+
+  .mark-tile {
+    fill: var(--ks-tape);
+  }
+  .mark-k {
+    fill: var(--ks-ink);
   }
 
   /* ── sign-in field ── */
   .auth-field {
     color-scheme: dark;
-    background: var(--kh-field);
-    color: oklch(98.2% 0.002 260);
+    background: var(--ks-field);
+    color: var(--ks-field-ink);
   }
   .auth-field-muted {
-    color: oklch(80% 0.005 260);
+    color: var(--ks-field-muted);
   }
-  .bay {
+  .periodic {
+    display: grid;
     width: 100%;
-    max-width: 640px;
-    max-height: 52vh;
-    margin: auto;
+    max-width: 1000px;
+    margin-inline: auto;
+    grid-template-columns: repeat(18, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto) 16px repeat(2, auto);
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 500;
   }
-  .bay-grid path {
-    fill: none;
-    stroke: oklch(30% 0.006 260);
+  .periodic > * {
+    display: grid;
+    aspect-ratio: 1;
+    place-items: center;
+    border-radius: 3px;
   }
-  .bay-tape {
-    fill: oklch(20% 0.006 260);
-    stroke: var(--kh-tape);
-    stroke-width: 10;
-    stroke-linejoin: miter;
+  .periodic-cell {
+    border: 1px solid var(--ks-field-rule);
+    color: var(--ks-field-faint);
   }
-  .layer-a .face-top { fill: oklch(92% 0.003 260); }
-  .layer-a .face-left { fill: oklch(74% 0.005 260); }
-  .layer-a .face-right { fill: oklch(60% 0.006 260); }
-  .layer-b .face-top { fill: oklch(80% 0.004 260); }
-  .layer-b .face-left { fill: oklch(62% 0.006 260); }
-  .layer-b .face-right { fill: oklch(48% 0.006 260); }
-  .layer-tape .face-top { fill: var(--kh-tape); }
-  .layer-tape .face-left { fill: oklch(74% 0.15 88); }
-  .layer-tape .face-right { fill: oklch(62% 0.13 82); }
+  .periodic-k svg {
+    width: 100%;
+    height: 100%;
+  }
 
   /* ── storage floor plan ── */
   .floor {
@@ -198,8 +303,8 @@
     line-height: 20px;
   }
   .floor > li:first-child .bay-cell {
-    background: var(--kh-tape);
-    color: var(--kh-ink);
+    background: var(--ks-tape);
+    color: var(--ks-ink);
   }
   a.bay-cell:focus-visible {
     outline: 2px solid var(--color-accent);

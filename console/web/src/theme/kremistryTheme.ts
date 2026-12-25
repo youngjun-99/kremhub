@@ -1,6 +1,7 @@
-// Kremhub's Astryx theme. The colours are the Kremer homepage's own tokens
+// Kremistry's Astryx theme. The colours are the Kremer homepage's own tokens
 // (homepage/src/tokens.css): graphite and paper with one safety yellow. Yellow
-// is floor tape: it marks where you are and nothing else.
+// marks where you are: the open page, the open repository, the tile under the
+// pointer.
 import { defineTheme } from "@astryxdesign/core/theme";
 
 const paper = "oklch(98.2% 0.002 260)";
@@ -11,7 +12,6 @@ const ink = "oklch(20% 0.006 260)";
 const ink2 = "oklch(36% 0.006 260)";
 const muted = "oklch(48% 0.006 260)";
 const field = "oklch(23% 0.006 260)";
-const field2 = "oklch(18% 0.006 260)";
 const fieldInk = "oklch(98.2% 0.002 260)";
 const fieldMuted = "oklch(80% 0.005 260)";
 const fieldRule = "oklch(38% 0.006 260)";
@@ -24,8 +24,8 @@ const sans = {
     '"Wanted Sans", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif',
 };
 
-export const kremhubTheme = defineTheme({
-  name: "kremhub",
+export const kremistryTheme = defineTheme({
+  name: "kremistry",
   typography: {
     scale: { base: 14, ratio: 1.2 },
     body: sans,
@@ -41,7 +41,7 @@ export const kremhubTheme = defineTheme({
     "--color-icon-accent": ["oklch(52% 0.11 80)", tape],
     "--focus-outline-color": "var(--color-accent)",
 
-    "--color-background-body": [paper, field2],
+    "--color-background-body": [paper, "oklch(20.5% 0.006 260)"],
     "--color-background-surface": ["#ffffff", field],
     "--color-background-card": ["#ffffff", field],
     "--color-background-popover": ["#ffffff", "oklch(27% 0.006 260)"],
@@ -87,18 +87,15 @@ export const kremhubTheme = defineTheme({
 
     "--radius-inner": "3px",
     "--radius-element": "4px",
-    "--radius-container": "8px",
-    "--radius-page": "8px",
+    "--radius-container": "6px",
+    "--radius-page": "6px",
     "--size-element-sm": "30px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px",
   },
   components: {
-    // The rail stays graphite in both modes, like the homepage's field.
-    "app-shell-sidenav": {
-      base: { colorScheme: "dark", backgroundColor: field, borderInlineEndWidth: "0" },
-    },
-    "app-shell-header": { base: { colorScheme: "dark", backgroundColor: field } },
-    "mobile-nav-drawer": { base: { colorScheme: "dark", backgroundColor: field } },
+    "app-shell-sidenav": { base: { backgroundColor: "var(--ks-rail)" } },
+    "app-shell-header": { base: { backgroundColor: "var(--ks-rail)" } },
+    "mobile-nav-drawer": { base: { backgroundColor: "var(--ks-rail)" } },
   },
 });
