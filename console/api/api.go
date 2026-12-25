@@ -1,4 +1,4 @@
-// Package api implements the kremistry console REST API mounted next to the
+// Package api implements the kremhub console REST API mounted next to the
 // registry's /v2/ endpoints.
 package api
 
@@ -13,11 +13,11 @@ import (
 	"github.com/distribution/distribution/v3/console/session"
 	"github.com/distribution/distribution/v3/console/store"
 	"github.com/distribution/distribution/v3/internal/legacyenv"
-	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 )
 
 // CookieName carries the console session JWT.
-const CookieName = "kremistry_console"
+const CookieName = "kremhub_console"
 
 // Handler bundles the console API dependencies.
 type Handler struct {
@@ -56,11 +56,11 @@ func New(s *store.Store, sm *session.Manager, registryAddr string, registryTLS b
 	h.jobs = newMaintenanceJobs(s, storageRoot, h.retention, h.quotas)
 	h.webhooks = newWebhookManager(s)
 	h.oidc = newOIDCAuth(sm)
-	systemUsername, systemPassword := kremistryauth.SystemCredential()
+	systemUsername, systemPassword := kremhubauth.SystemCredential()
 	h.scans = newScanManager(s, trivyRunner{
-		path: legacyenv.Getenv("KREMISTRY_TRIVY_PATH"), registry: legacyenv.Getenv("KREMISTRY_SCAN_REGISTRY"),
+		path: legacyenv.Getenv("KREMHUB_TRIVY_PATH"), registry: legacyenv.Getenv("KREMHUB_SCAN_REGISTRY"),
 		username: systemUsername, password: systemPassword,
-		insecure: strings.EqualFold(legacyenv.Getenv("KREMISTRY_TRIVY_INSECURE"), "true"),
+		insecure: strings.EqualFold(legacyenv.Getenv("KREMHUB_TRIVY_INSECURE"), "true"),
 	})
 
 	mux := http.NewServeMux()

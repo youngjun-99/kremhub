@@ -9,7 +9,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/distribution/distribution/v3/console/store"
-	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 )
 
 type robotView struct {
@@ -200,7 +200,7 @@ func (h *Handler) handleUpdateRobot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	kremistryauth.Invalidate(robot.Username)
+	kremhubauth.Invalidate(robot.Username)
 	h.recordAudit(r, "", "robot_update", "", "success", fmt.Sprintf("robot=%s enabled=%t", robot.ID, !robot.Disabled()))
 	updated, _ := h.store.GetCredential(r.Context(), robot.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"robot": toRobotView(updated)})
@@ -221,7 +221,7 @@ func (h *Handler) handleRotateRobot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "robot rotation failed")
 		return
 	}
-	kremistryauth.Invalidate(robot.Username)
+	kremhubauth.Invalidate(robot.Username)
 	h.recordAudit(r, "", "robot_rotate", "", "success", "robot="+robot.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"robot": toRobotView(robot), "token": token})
 }
@@ -235,7 +235,7 @@ func (h *Handler) handleDeleteRobot(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	kremistryauth.Invalidate(robot.Username)
+	kremhubauth.Invalidate(robot.Username)
 	h.recordAudit(r, "", "robot_revoke", "", "success", "robot="+robot.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

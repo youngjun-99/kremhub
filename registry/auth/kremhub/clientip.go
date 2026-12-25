@@ -1,4 +1,4 @@
-package kremistry
+package kremhub
 
 import (
 	"errors"
@@ -14,7 +14,7 @@ import (
 
 // EnvTrustedProxies lists the reverse proxies (comma-separated IPs or CIDRs)
 // whose X-Forwarded-For header is believed when an address grants access.
-const EnvTrustedProxies = "KREMISTRY_TRUSTED_PROXIES"
+const EnvTrustedProxies = "KREMHUB_TRUSTED_PROXIES"
 
 var trustedProxies = sync.OnceValues(func() ([]netip.Prefix, error) {
 	return parseTrustedProxies(legacyenv.Getenv(EnvTrustedProxies))

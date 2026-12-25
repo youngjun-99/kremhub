@@ -128,10 +128,10 @@ func TestSQLiteBackupRestoreRoundTrip(t *testing.T) {
 }
 
 func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
-	sourceDSN := os.Getenv("KREMISTRY_TEST_POSTGRES_SOURCE_URL")
-	restoreDSN := os.Getenv("KREMISTRY_TEST_POSTGRES_RESTORE_URL")
+	sourceDSN := os.Getenv("KREMHUB_TEST_POSTGRES_SOURCE_URL")
+	restoreDSN := os.Getenv("KREMHUB_TEST_POSTGRES_RESTORE_URL")
 	if sourceDSN == "" || restoreDSN == "" {
-		t.Skip("KREMISTRY_TEST_POSTGRES_SOURCE_URL and KREMISTRY_TEST_POSTGRES_RESTORE_URL are required")
+		t.Skip("KREMHUB_TEST_POSTGRES_SOURCE_URL and KREMHUB_TEST_POSTGRES_RESTORE_URL are required")
 	}
 	if sourceDSN == restoreDSN {
 		t.Fatal("source and restore PostgreSQL databases must be different")
@@ -216,7 +216,7 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 	}
 	webhookSecret := base64.RawURLEncoding.EncodeToString(randomValue(32))
 	webhook := &store.WebhookEndpoint{
-		Name: "backup-hook", URL: "https://example.test/kremistry", Events: []string{"push", "scan"},
+		Name: "backup-hook", URL: "https://example.test/kremhub", Events: []string{"push", "scan"},
 		SigningSecret: webhookSecret, Enabled: true, TimeoutSeconds: 17,
 	}
 	if err := s.CreateWebhookEndpoint(ctx, webhook); err != nil {
@@ -261,7 +261,7 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	backupDir := filepath.Join(base, "backup")
-	t.Setenv("KREMISTRY_DATABASE_URL", sourceDSN)
+	t.Setenv("KREMHUB_DATABASE_URL", sourceDSN)
 	if err := backup([]string{"--offline", "--output", backupDir, "--storage-root", storage}); err != nil {
 		t.Fatalf("backup PostgreSQL: %v", err)
 	}
@@ -319,7 +319,7 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(storage, "blob"), []byte("mutated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("KREMISTRY_DATABASE_URL", restoreDSN)
+	t.Setenv("KREMHUB_DATABASE_URL", restoreDSN)
 	if err := restore([]string{"--offline", "--confirm", "RESTORE", "--backup", backupDir, "--storage-root", storage}); err != nil {
 		t.Fatalf("restore PostgreSQL: %v", err)
 	}
@@ -409,7 +409,7 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 	}
 	consoleURL := ""
 	closeConsole := func() {}
-	if registryBinary := os.Getenv("KREMISTRY_TEST_REGISTRY_BINARY"); registryBinary != "" {
+	if registryBinary := os.Getenv("KREMHUB_TEST_REGISTRY_BINARY"); registryBinary != "" {
 		freeAddress := func() string {
 			t.Helper()
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -425,7 +425,7 @@ func TestPostgresBackupRestoreRoundTrip(t *testing.T) {
 		consoleAddress, registryAddress, debugAddress := freeAddress(), freeAddress(), freeAddress()
 		command := exec.Command(registryBinary, "serve", filepath.Join("..", "registry", "config-dev.yml"))
 		command.Env = append(os.Environ(),
-			"KREMISTRY_CONSOLE_ADDR="+consoleAddress,
+			"KREMHUB_CONSOLE_ADDR="+consoleAddress,
 			"REGISTRY_HTTP_ADDR="+registryAddress,
 			"REGISTRY_HTTP_DEBUG_ADDR="+debugAddress,
 			"REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY="+storage,

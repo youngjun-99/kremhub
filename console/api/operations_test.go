@@ -19,7 +19,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("KREMISTRY_TRIVY_TEST_HELPER") == "1" {
+	if os.Getenv("KREMHUB_TRIVY_TEST_HELPER") == "1" {
 		username, password := os.Getenv("TRIVY_USERNAME"), os.Getenv("TRIVY_PASSWORD")
 		if username == "" || password == "" {
 			os.Exit(41)
@@ -73,8 +73,8 @@ func TestWebhookSSRFDefaultDenyAndHMAC(t *testing.T) {
 	}
 	var signature, event, legacySignature, legacyEvent string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		signature = r.Header.Get("X-Kremistry-Signature")
-		event = r.Header.Get("X-Kremistry-Event")
+		signature = r.Header.Get("X-Kremhub-Signature")
+		event = r.Header.Get("X-Kremhub-Event")
 		legacySignature = r.Header.Get("X-Dotgan-Signature")
 		legacyEvent = r.Header.Get("X-Dotgan-Event")
 		w.WriteHeader(http.StatusNoContent)
@@ -168,14 +168,14 @@ func TestTrivyRunnerRequiresRegistryAndKeepsCredentialsOutOfArgumentsAndOutput(t
 	}
 	missing := trivyRunner{path: os.Args[0], username: username, password: password}
 	_, err = missing.Scan(context.Background(), "org/app:v1")
-	if err == nil || !strings.Contains(err.Error(), "KREMISTRY_SCAN_REGISTRY") {
+	if err == nil || !strings.Contains(err.Error(), "KREMHUB_SCAN_REGISTRY") {
 		t.Fatalf("missing-registry error=%v", err)
 	}
 	if strings.Contains(err.Error(), username) || strings.Contains(err.Error(), password) {
 		t.Fatal("missing-registry error exposed credentials")
 	}
 
-	t.Setenv("KREMISTRY_TRIVY_TEST_HELPER", "1")
+	t.Setenv("KREMHUB_TRIVY_TEST_HELPER", "1")
 	runner := trivyRunner{path: os.Args[0], registry: "registry.internal:5000", username: username, password: password}
 	result, err := runner.Scan(context.Background(), "org/app:v1")
 	if err != nil {

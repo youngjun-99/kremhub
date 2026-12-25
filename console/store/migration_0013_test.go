@@ -36,9 +36,9 @@ func TestSQLiteMigrationFromPreviouslyAppliedRemovalPromotesGuestsAndRemovesSett
 }
 
 func TestPostgresFinalGuestRegistrationRemovalMigration(t *testing.T) {
-	dsn := os.Getenv("KREMISTRY_TEST_POSTGRES_URL")
+	dsn := os.Getenv("KREMHUB_TEST_POSTGRES_URL")
 	if dsn == "" {
-		t.Skip("KREMISTRY_TEST_POSTGRES_URL is not set")
+		t.Skip("KREMHUB_TEST_POSTGRES_URL is not set")
 	}
 	s, err := Open(context.Background(), Postgres, dsn)
 	if err != nil {

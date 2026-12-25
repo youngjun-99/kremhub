@@ -27,7 +27,7 @@ const (
 	// EnvJWTSecret overrides the signing secret. When unset, a secret is
 	// generated on first boot and persisted in console_setting so sessions
 	// survive restarts.
-	EnvJWTSecret = "KREMISTRY_JWT_SECRET"
+	EnvJWTSecret = "KREMHUB_JWT_SECRET"
 
 	settingJWTSecret = "jwt_secret"
 
@@ -267,7 +267,7 @@ func (m *Manager) InvalidateUser(userID string) {
 }
 
 var dummyHash = func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("kremistry-dummy-password"), bcrypt.DefaultCost)
+	h, err := bcrypt.GenerateFromPassword([]byte("kremhub-dummy-password"), bcrypt.DefaultCost)
 	if err != nil {
 		panic(err)
 	}

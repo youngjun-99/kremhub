@@ -5,9 +5,9 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Moon, Sun } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useLang } from "./i18n";
-import { kremistryTheme } from "./theme/kremistryTheme";
+import { kremhubTheme } from "./theme/kremhubTheme";
 
-const STORAGE_KEY = "kremistry_theme";
+const STORAGE_KEY = "kremhub_theme";
 
 type Mode = "light" | "dark";
 const ModeContext = createContext<{ mode: Mode; toggle: () => void }>(null!);
@@ -37,7 +37,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ModeContext.Provider value={{ mode, toggle }}>
-      <Theme theme={kremistryTheme} mode={mode}>
+      <Theme theme={kremhubTheme} mode={mode}>
         {children}
       </Theme>
     </ModeContext.Provider>

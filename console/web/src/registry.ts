@@ -1,5 +1,5 @@
 // The registry address operators log in, pull and push against
-// (GET /api/registry: KREMISTRY_REGISTRY_HOST, or this host plus the registry port).
+// (GET /api/registry: KREMHUB_REGISTRY_HOST, or this host plus the registry port).
 import { useEffect, useState } from "react";
 import { api } from "./api";
 

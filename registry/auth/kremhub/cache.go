@@ -1,4 +1,4 @@
-package kremistry
+package kremhub
 
 import (
 	"crypto/rand"
@@ -125,7 +125,7 @@ func SystemCredential() (username, password string) {
 		if _, err := rand.Read(b[:]); err != nil {
 			panic(err) // crypto/rand failure is unrecoverable
 		}
-		systemCred.username = "__kremistry_console__"
+		systemCred.username = "__kremhub_console__"
 		systemCred.password = base64.RawURLEncoding.EncodeToString(b[:])
 	})
 	return systemCred.username, systemCred.password

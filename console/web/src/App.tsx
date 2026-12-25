@@ -9,7 +9,7 @@ import {
 import { CircleUserRound } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, ApiError, type User } from "./api";
-import { KremistryMark } from "./brand";
+import { KremhubMark } from "./brand";
 import { LangToggle, useLang } from "./i18n";
 import { navForRole, pageFor, type NavPage } from "./nav";
 import { AccountModal } from "./pages/AccountModal";
@@ -76,7 +76,7 @@ function Rail({
   }, [active.id]);
   return (
       <SideNav
-        header={<SideNavHeading heading="Kremistry" icon={<KremistryMark size={28} />} headingHref="/" />}
+        header={<SideNavHeading heading="Kremhub" icon={<KremhubMark size={28} />} headingHref="/" />}
         footer={
           <div className="flex flex-col gap-2 border-t border-border pt-3">
             <div className="flex items-center gap-1">
@@ -109,7 +109,7 @@ function Rail({
               {version && <span className="tabular">v{version}</span>}
               <a
                 className="underline-offset-4 hover:underline"
-                href="https://github.com/youngjun-99/kremistry"
+                href="https://github.com/youngjun-99/kremhub"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -117,7 +117,7 @@ function Rail({
               </a>
               <a
                 className="underline-offset-4 hover:underline"
-                href="https://hub.docker.com/r/nyj5979/kremistry"
+                href="https://hub.docker.com/r/nyj5979/kremhub"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -221,7 +221,7 @@ export default function App() {
   const page = user && user !== "loading" ? pageFor(segments, user.role) : null;
   const title = page ? t(page.label) : "";
   useEffect(() => {
-    document.title = title ? `${title} · Kremistry` : "Kremistry";
+    document.title = title ? `${title} · Kremhub` : "Kremhub";
   }, [title]);
 
   if (user === "loading") {

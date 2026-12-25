@@ -1,4 +1,4 @@
-// Package quota registers Kremistry's repository middleware for pre-commit
+// Package quota registers Kremhub's repository middleware for pre-commit
 // repository quota enforcement.
 package quota
 
@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	MiddlewareName = "kremistry-quota"
+	MiddlewareName = "kremhub-quota"
 	// LegacyMiddlewareName is what configs written before the project was
 	// renamed may still list.
 	LegacyMiddlewareName = "dotgan-quota"

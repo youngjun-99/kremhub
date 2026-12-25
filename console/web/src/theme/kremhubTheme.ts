@@ -1,4 +1,4 @@
-// Kremistry's Astryx theme. The colours are the Kremer homepage's own tokens
+// Kremhub's Astryx theme. The colours are the Kremer homepage's own tokens
 // (homepage/src/tokens.css): graphite and paper with one safety yellow. Yellow
 // marks where you are: the open page, the open repository, the tile under the
 // pointer.
@@ -24,8 +24,8 @@ const sans = {
     '"Wanted Sans", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif',
 };
 
-export const kremistryTheme = defineTheme({
-  name: "kremistry",
+export const kremhubTheme = defineTheme({
+  name: "kremhub",
   typography: {
     scale: { base: 14, ratio: 1.2 },
     body: sans,
@@ -94,8 +94,8 @@ export const kremistryTheme = defineTheme({
     "--size-element-lg": "44px",
   },
   components: {
-    "app-shell-sidenav": { base: { backgroundColor: "var(--ks-rail)" } },
-    "app-shell-header": { base: { backgroundColor: "var(--ks-rail)" } },
-    "mobile-nav-drawer": { base: { backgroundColor: "var(--ks-rail)" } },
+    "app-shell-sidenav": { base: { backgroundColor: "var(--kh-rail)" } },
+    "app-shell-header": { base: { backgroundColor: "var(--kh-rail)" } },
+    "mobile-nav-drawer": { base: { backgroundColor: "var(--kh-rail)" } },
   },
 });

@@ -14,7 +14,7 @@ import {
 
 export type Lang = "en" | "ko";
 
-const STORAGE_KEY = "kremistry_lang";
+const STORAGE_KEY = "kremhub_lang";
 
 const en = {
   // login
@@ -71,7 +71,7 @@ const en = {
   // secrets
   secretsTitle: "Secrets",
   secretsDesc:
-    "docker login accounts for CI and deploy hosts. Kremistry generates each password and shows it once.",
+    "docker login accounts for CI and deploy hosts. Kremhub generates each password and shows it once.",
   issueSecret: "Issue secret",
   secretsEmpty: "No secrets yet. Issue one so CI can run docker login.",
   account: "Account",
@@ -206,7 +206,7 @@ const en = {
     "Audit log entries older than this are deleted automatically.",
   repoMaxImages: "Max images per repository (0 = unlimited)",
   repoMaxImagesHint:
-    "When a repository goes over the limit, Kremistry deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
+    "When a repository goes over the limit, Kremhub deletes its oldest images. The image latest points at is kept, and per-repository limits win.",
   imageLimit: "Image limit",
   useDefault: "Use default",
   defaultWord: "Default",
@@ -220,7 +220,7 @@ const en = {
   robotsEmpty: "No robot accounts",
   createRobot: "Create robot",
   robotTokenTitle: "Robot token",
-  robotTokenOnce: "Shown once. Save it now; Kremistry keeps only a hash.",
+  robotTokenOnce: "Shown once. Save it now; Kremhub keeps only a hash.",
   revokeRobotWarn: "Revokes this robot account right away. Anything using its token stops working.",
 
   // policies and operations
@@ -257,7 +257,7 @@ const en = {
   trustedIpDeleteWarn: "Clients at this address need docker login again right away.",
   trustedIpCurrent: "Your current IP, as the console sees it:",
   trustedIpUnknown:
-    "Your IP can't be verified. If a reverse proxy is in front, set KREMISTRY_TRUSTED_PROXIES to its address.",
+    "Your IP can't be verified. If a reverse proxy is in front, set KREMHUB_TRUSTED_PROXIES to its address.",
   retentionTitle: "Tag retention",
   retentionDesc:
     "Untag old pushes automatically, then remove manifests that stay untagged",
@@ -400,7 +400,7 @@ const en = {
   trivyReadyHint:
     "The operator-configured Trivy path and registry target are ready.",
   trivyUnavailableHint:
-    "Configure both KREMISTRY_TRIVY_PATH and KREMISTRY_SCAN_REGISTRY on the server. Kremistry never downloads a scanner at runtime.",
+    "Configure both KREMHUB_TRIVY_PATH and KREMHUB_SCAN_REGISTRY on the server. Kremhub never downloads a scanner at runtime.",
   scanSettings: "Scan settings",
   scanOnPush: "Scan on push",
   gcScheduleEnabled: "Run on schedule",
@@ -586,7 +586,7 @@ const ko: typeof en = {
   // secrets
   secretsTitle: "시크릿",
   secretsDesc:
-    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Kremistry가 만들고 한 번만 보여 줍니다.",
+    "CI와 배포 호스트가 docker login에 쓰는 계정입니다. 비밀번호는 Kremhub가 만들고 한 번만 보여 줍니다.",
   issueSecret: "시크릿 발급",
   secretsEmpty: "발급한 시크릿이 없습니다. 시크릿을 발급해야 CI가 docker login을 할 수 있습니다.",
   account: "계정",
@@ -771,7 +771,7 @@ const ko: typeof en = {
   trustedIpDeleteWarn: "이 IP에서는 바로 다시 docker login이 필요해집니다.",
   trustedIpCurrent: "콘솔에서 확인한 현재 내 IP:",
   trustedIpUnknown:
-    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 KREMISTRY_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
+    "현재 IP를 확인할 수 없습니다. 리버스 프록시 뒤에 있다면 KREMHUB_TRUSTED_PROXIES에 프록시 주소를 지정하세요.",
   retentionTitle: "태그 리텐션",
   retentionDesc:
     "오래된 push 태그를 자동으로 떼고, 태그 없이 남은 manifest를 삭제합니다",
@@ -913,7 +913,7 @@ const ko: typeof en = {
   trivyReadyHint:
     "운영자가 지정한 Trivy 경로와 레지스트리 대상이 준비되었습니다.",
   trivyUnavailableHint:
-    "서버에 KREMISTRY_TRIVY_PATH와 KREMISTRY_SCAN_REGISTRY를 모두 설정하세요. Kremistry는 실행 중 스캐너를 내려받지 않습니다.",
+    "서버에 KREMHUB_TRIVY_PATH와 KREMHUB_SCAN_REGISTRY를 모두 설정하세요. Kremhub는 실행 중 스캐너를 내려받지 않습니다.",
   scanSettings: "스캔 설정",
   scanOnPush: "push할 때 스캔",
   gcScheduleEnabled: "일정대로 실행",

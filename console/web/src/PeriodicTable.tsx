@@ -1,4 +1,4 @@
-import { KremistryMark } from "./brand";
+import { KremhubMark } from "./brand";
 
 // Periods 1 to 7, then the two rows set below the table. "." is an empty cell.
 const ROWS = [
@@ -23,7 +23,7 @@ export function PeriodicTable() {
           const style = { gridColumn: x + 1, gridRow: y + (y > 6 ? 2 : 1) };
           return symbol === "K" ? (
             <span key={symbol} className="periodic-k" style={style}>
-              <KremistryMark />
+              <KremhubMark />
             </span>
           ) : (
             <span key={symbol} className="periodic-cell" style={style}>

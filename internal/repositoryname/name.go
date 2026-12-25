@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// pattern is the conservative repository grammar already used by kremistry's
+// pattern is the conservative repository grammar already used by kremhub's
 // repository API. It accepts nested names such as org/team/image and rejects
 // tags, digests, wildcard scopes, and uppercase letters.
 var pattern = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*)*$`)

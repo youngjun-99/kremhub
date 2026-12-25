@@ -100,7 +100,7 @@ function WebhookDialog({
       <TextInput
         type="url"
         label={t("webhookUrl")}
-        placeholder="https://hooks.example.com/kremistry"
+        placeholder="https://hooks.example.com/kremhub"
         value={url}
         onChange={setURL}
         autoCapitalize="none"

@@ -6,15 +6,15 @@ import { useLang } from "../i18n";
 import { Button, ICON, Page, PageHeader, Snippet } from "../ui";
 
 const BACKUP_COMMAND = [
-  "kremistry-backup backup --offline --output /backup/kremistry-YYYY-MM-DD",
+  "kremhub-backup backup --offline --output /backup/kremhub-YYYY-MM-DD",
   "  --storage-root /var/lib/registry --sqlite /var/lib/registry/console.db",
 ].join(" \\\n");
 
-const VERIFY_COMMAND = "kremistry-backup verify --backup /backup/kremistry-YYYY-MM-DD";
+const VERIFY_COMMAND = "kremhub-backup verify --backup /backup/kremhub-YYYY-MM-DD";
 
 const RESTORE_COMMAND = [
-  "kremistry-backup restore --offline --confirm RESTORE",
-  "  --backup /backup/kremistry-YYYY-MM-DD",
+  "kremhub-backup restore --offline --confirm RESTORE",
+  "  --backup /backup/kremhub-YYYY-MM-DD",
   "  --storage-root /var/lib/registry --sqlite /var/lib/registry/console.db",
 ].join(" \\\n");
 
@@ -45,7 +45,7 @@ export function Backup() {
           <Button
             label={t("operationsDocs")}
             endContent={<ArrowUpRight {...ICON} />}
-            href="https://github.com/youngjun-99/kremistry/blob/main/docs/kremistry-operations.md"
+            href="https://github.com/youngjun-99/kremhub/blob/main/docs/kremhub-operations.md"
             target="_blank"
             rel="noopener noreferrer"
           />

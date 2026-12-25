@@ -1,4 +1,4 @@
-// Shared pieces of the Kremistry console, composed from Astryx components.
+// Shared pieces of the Kremhub console, composed from Astryx components.
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";

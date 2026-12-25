@@ -18,7 +18,7 @@ storage:
       concurrencylimit: 8
 http:
     addr: :5000
-    # :5001 is the kremistry console (KREMISTRY_CONSOLE_ADDR)
+    # :5001 is the kremhub console (KREMHUB_CONSOLE_ADDR)
     debug:
         addr: :5002
         prometheus:
@@ -27,8 +27,8 @@ http:
     headers:
         X-Content-Type-Options: [nosniff]
 auth:
-    kremistry:
-        realm: kremistry
+    kremhub:
+        realm: kremhub
 health:
   storagedriver:
     enabled: true

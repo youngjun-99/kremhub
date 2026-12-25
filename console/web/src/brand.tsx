@@ -7,8 +7,8 @@ function KremerK() {
   );
 }
 
-/** The Kremistry mark: Kremer's K on an element tile. */
-export function KremistryMark({ size = 24 }: { size?: number }) {
+/** The Kremhub mark: Kremer's K on an element tile. */
+export function KremhubMark({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
       <rect className="mark-tile" width="64" height="64" rx="8" />
@@ -22,8 +22,8 @@ export function KremistryMark({ size = 24 }: { size?: number }) {
 export function Wordmark({ size = 28 }: { size?: number }) {
   return (
     <span className="flex items-center gap-2.5 text-[17px] font-semibold" translate="no">
-      <KremistryMark size={size} />
-      Kremistry
+      <KremhubMark size={size} />
+      Kremhub
     </span>
   );
 }

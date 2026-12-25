@@ -19,7 +19,7 @@ import (
 	registryclient "github.com/distribution/distribution/v3/internal/client"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
-	kremistryauth "github.com/distribution/distribution/v3/registry/auth/kremistry"
+	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 	"github.com/distribution/reference"
 )
 
@@ -36,7 +36,7 @@ type authenticatedRoundTripper struct{ next http.RoundTripper }
 func (t authenticatedRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	clone := r.Clone(r.Context())
 	clone.Header = r.Header.Clone()
-	clone.SetBasicAuth(kremistryauth.SystemCredential())
+	clone.SetBasicAuth(kremhubauth.SystemCredential())
 	return t.next.RoundTrip(clone)
 }
 
@@ -61,7 +61,7 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, " +
 	"application/vnd.docker.distribution.manifest.v2+json"
 
 func (c *registryClient) do(r *http.Request) (*http.Response, error) {
-	r.SetBasicAuth(kremistryauth.SystemCredential())
+	r.SetBasicAuth(kremhubauth.SystemCredential())
 	return c.http.Do(r)
 }
 

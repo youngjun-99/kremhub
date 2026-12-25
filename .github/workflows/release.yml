@@ -1,4 +1,4 @@
-# Builds and pushes the multi-arch kremistry image to Docker Hub whenever a
+# Builds and pushes the multi-arch kremhub image to Docker Hub whenever a
 # version tag (v*) is pushed. Requires repo secrets:
 #   DOCKERHUB_USERNAME  (e.g. nyj5979)
 #   DOCKERHUB_TOKEN     (Docker Hub access token with read/write)
@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test ./console/... ./registry/auth/kremistry/
-      - run: go vet ./console/... ./registry/auth/kremistry/ ./cmd/kremistry-backup/
+      - run: go test ./console/... ./registry/auth/kremhub/
+      - run: go vet ./console/... ./registry/auth/kremhub/ ./cmd/kremhub-backup/
       - name: store and backup tests on MySQL
         env:
-          KREMISTRY_TEST_MYSQL_ADMIN_URL: mysql://root:root@127.0.0.1:3306/mysql
-        run: go test ./console/store/ ./cmd/kremistry-backup/
+          KREMHUB_TEST_MYSQL_ADMIN_URL: mysql://root:root@127.0.0.1:3306/mysql
+        run: go test ./console/store/ ./cmd/kremhub-backup/
 
   image:
     needs: test
@@ -52,7 +52,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/kremistry
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/kremhub
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=latest

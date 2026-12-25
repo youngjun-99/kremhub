@@ -29,19 +29,19 @@ import (
 // off until the issuer, client and console URL are all set. The console keeps
 // its own sessions and roles; the provider only proves who is signing in.
 const (
-	EnvConsoleURL          = "KREMISTRY_CONSOLE_URL"
-	EnvOIDCIssuer          = "KREMISTRY_OIDC_ISSUER"
-	EnvOIDCClientID        = "KREMISTRY_OIDC_CLIENT_ID"
-	EnvOIDCClientSecret    = "KREMISTRY_OIDC_CLIENT_SECRET"
-	EnvOIDCName            = "KREMISTRY_OIDC_NAME"
-	EnvOIDCAdminGroups     = "KREMISTRY_OIDC_ADMIN_GROUPS"
-	EnvOIDCDeveloperGroups = "KREMISTRY_OIDC_DEVELOPER_GROUPS"
+	EnvConsoleURL          = "KREMHUB_CONSOLE_URL"
+	EnvOIDCIssuer          = "KREMHUB_OIDC_ISSUER"
+	EnvOIDCClientID        = "KREMHUB_OIDC_CLIENT_ID"
+	EnvOIDCClientSecret    = "KREMHUB_OIDC_CLIENT_SECRET"
+	EnvOIDCName            = "KREMHUB_OIDC_NAME"
+	EnvOIDCAdminGroups     = "KREMHUB_OIDC_ADMIN_GROUPS"
+	EnvOIDCDeveloperGroups = "KREMHUB_OIDC_DEVELOPER_GROUPS"
 
 	oidcCallbackPath = "/api/auth/oidc/callback"
 	oidcLoginPath    = "/api/auth/oidc/login"
-	oidcFlowCookie   = "kremistry_oidc"
+	oidcFlowCookie   = "kremhub_oidc"
 	oidcFlowTTL      = 10 * time.Minute
-	oidcFlowAudience = "kremistry-oidc-flow"
+	oidcFlowAudience = "kremhub-oidc-flow"
 	oidcHTTPTimeout  = 10 * time.Second
 )
 
@@ -135,7 +135,7 @@ type oidcAuth struct {
 func newOIDCAuth(sm *session.Manager) *oidcAuth {
 	config, err := oidcConfigFromEnv()
 	if err != nil {
-		logrus.Errorf("kremistry console: single sign-on is off: %v", err)
+		logrus.Errorf("kremhub console: single sign-on is off: %v", err)
 	}
 	if config == nil {
 		return nil
@@ -288,7 +288,7 @@ func (h *Handler) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := h.oidc.begin(w, "")
 	if err != nil {
-		logrus.Warnf("kremistry console: single sign-on: %v", err)
+		logrus.Warnf("kremhub console: single sign-on: %v", err)
 		h.finishSSO(w, r, "/", ssoUnavailable)
 		return
 	}
@@ -309,7 +309,7 @@ func (h *Handler) handleOIDCLink(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := h.oidc.begin(w, principalFrom(r).User.ID)
 	if err != nil {
-		logrus.Warnf("kremistry console: single sign-on: %v", err)
+		logrus.Warnf("kremhub console: single sign-on: %v", err)
 		writeError(w, http.StatusBadGateway, h.oidc.config.Name+" did not answer; try again shortly")
 		return
 	}
@@ -351,7 +351,7 @@ func (h *Handler) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fail := func(actor, code string, err error) {
-		logrus.Warnf("kremistry console: single sign-on refused (%s): %v", code, err)
+		logrus.Warnf("kremhub console: single sign-on refused (%s): %v", code, err)
 		h.recordAudit(r, actor, "login", "", "failure", "sso "+code)
 		h.finishSSO(w, r, "/", code)
 	}
@@ -401,7 +401,7 @@ func (h *Handler) finishLink(w http.ResponseWriter, r *http.Request, userID stri
 		if errors.Is(err, store.ErrIdentityTaken) {
 			code = ssoIdentityTaken
 		}
-		logrus.Warnf("kremistry console: link identity: %v", err)
+		logrus.Warnf("kremhub console: link identity: %v", err)
 	}
 	h.sessions.InvalidateUser(userID)
 	h.recordAudit(r, p.User.Username, "sso_link", "", outcome, "")

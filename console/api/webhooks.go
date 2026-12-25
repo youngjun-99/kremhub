@@ -142,7 +142,7 @@ func postWebhook(parent context.Context, e *store.WebhookEndpoint, eventType str
 	req.Header.Set("Content-Type", "application/json")
 	signature := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 	// Receivers written before the project was renamed read X-Dotgan-*.
-	for _, prefix := range []string{"X-Kremistry-", "X-Dotgan-"} {
+	for _, prefix := range []string{"X-Kremhub-", "X-Dotgan-"} {
 		req.Header.Set(prefix+"Event", eventType)
 		req.Header.Set(prefix+"Signature", signature)
 	}

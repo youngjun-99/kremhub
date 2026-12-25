@@ -13,16 +13,16 @@
 
 :root {
   color-scheme: light;
-  --ks-tape: oklch(86% 0.16 95);
-  --ks-ink: oklch(20% 0.006 260);
-  --ks-field: oklch(23% 0.006 260);
-  --ks-tape-pressed: oklch(80% 0.16 92);
-  --ks-field-ink: oklch(98.2% 0.002 260);
-  --ks-field-muted: oklch(80% 0.005 260);
-  --ks-field-faint: oklch(66% 0.005 260);
-  --ks-field-rule: oklch(34% 0.006 260);
-  --ks-page: light-dark(oklch(98.2% 0.002 260), oklch(20.5% 0.006 260));
-  --ks-rail: light-dark(oklch(96% 0.003 260), oklch(18% 0.006 260));
+  --kh-tape: oklch(86% 0.16 95);
+  --kh-ink: oklch(20% 0.006 260);
+  --kh-field: oklch(23% 0.006 260);
+  --kh-tape-pressed: oklch(80% 0.16 92);
+  --kh-field-ink: oklch(98.2% 0.002 260);
+  --kh-field-muted: oklch(80% 0.005 260);
+  --kh-field-faint: oklch(66% 0.005 260);
+  --kh-field-rule: oklch(34% 0.006 260);
+  --kh-page: light-dark(oklch(98.2% 0.002 260), oklch(20.5% 0.006 260));
+  --kh-rail: light-dark(oklch(96% 0.003 260), oklch(18% 0.006 260));
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -31,7 +31,7 @@
 @layer base {
   html,
   body {
-    background: var(--ks-page);
+    background: var(--kh-page);
   }
   body {
     min-width: 320px;
@@ -43,8 +43,8 @@
     overflow-wrap: anywhere;
   }
   ::selection {
-    background: var(--ks-tape);
-    color: var(--ks-ink);
+    background: var(--kh-tape);
+    color: var(--kh-ink);
   }
 }
 
@@ -70,15 +70,15 @@
 
   /* Where you are: the item is painted yellow, like the open repository. */
   .astryx-side-nav-item[data-selected] {
-    background: var(--ks-tape);
-    color: var(--ks-ink);
-    --color-text-primary: var(--ks-ink);
-    --color-text-accent: var(--ks-ink);
-    --color-icon-primary: var(--ks-ink);
-    --color-icon-accent: var(--ks-ink);
+    background: var(--kh-tape);
+    color: var(--kh-ink);
+    --color-text-primary: var(--kh-ink);
+    --color-text-accent: var(--kh-ink);
+    --color-icon-primary: var(--kh-ink);
+    --color-icon-accent: var(--kh-ink);
   }
   .astryx-side-nav-item[data-selected] :is(svg, span) {
-    color: var(--ks-ink);
+    color: var(--kh-ink);
   }
 
   .back-link {
@@ -144,8 +144,8 @@
     flex-shrink: 0;
     align-items: center;
     border-color: transparent;
-    background: var(--ks-tape);
-    color: var(--ks-ink);
+    background: var(--kh-tape);
+    color: var(--kh-ink);
   }
   a.element:focus-visible {
     outline: 2px solid var(--color-accent);
@@ -153,15 +153,15 @@
   }
   @media (hover: hover) and (pointer: fine) {
     a.element:hover {
-      border-color: var(--ks-tape);
-      background: var(--ks-tape);
-      color: var(--ks-ink);
+      border-color: var(--kh-tape);
+      background: var(--kh-tape);
+      color: var(--kh-ink);
     }
   }
   a.element:active {
-    border-color: var(--ks-tape-pressed);
-    background: var(--ks-tape-pressed);
-    color: var(--ks-ink);
+    border-color: var(--kh-tape-pressed);
+    background: var(--kh-tape-pressed);
+    color: var(--kh-ink);
   }
 
   /* Each group is a column of the table, four tiles deep. */
@@ -243,20 +243,20 @@
   }
 
   .mark-tile {
-    fill: var(--ks-tape);
+    fill: var(--kh-tape);
   }
   .mark-k {
-    fill: var(--ks-ink);
+    fill: var(--kh-ink);
   }
 
   /* ── sign-in field ── */
   .auth-field {
     color-scheme: dark;
-    background: var(--ks-field);
-    color: var(--ks-field-ink);
+    background: var(--kh-field);
+    color: var(--kh-field-ink);
   }
   .auth-field-muted {
-    color: var(--ks-field-muted);
+    color: var(--kh-field-muted);
   }
   .periodic {
     display: grid;
@@ -276,8 +276,8 @@
     border-radius: 3px;
   }
   .periodic-cell {
-    border: 1px solid var(--ks-field-rule);
-    color: var(--ks-field-faint);
+    border: 1px solid var(--kh-field-rule);
+    color: var(--kh-field-faint);
   }
   .periodic-k svg {
     width: 100%;
@@ -303,8 +303,8 @@
     line-height: 20px;
   }
   .floor > li:first-child .bay-cell {
-    background: var(--ks-tape);
-    color: var(--ks-ink);
+    background: var(--kh-tape);
+    color: var(--kh-ink);
   }
   a.bay-cell:focus-visible {
     outline: 2px solid var(--color-accent);
