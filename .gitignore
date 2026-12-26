@@ -1,0 +1,56 @@
+# Compiled Object files, Static and Dynamic libs (Shared Objects)
+*.o
+*.a
+*.so
+
+# Folders
+_obj
+_test
+
+# Architecture specific extensions/prefixes
+*.[568vq]
+[568vq].out
+
+*.cgo1.go
+*.cgo2.c
+_cgo_defun.c
+_cgo_gotypes.go
+_cgo_export.*
+
+_testmain.go
+
+*.exe
+*.test
+*.prof
+
+# never checkin from the bin file (for now)
+bin/*
+
+# Test key files
+*.pem
+
+# Cover profiles
+*.out
+
+# Editor/IDE specific files.
+*.sublime-project
+*.sublime-workspace
+.idea/*
+
+tests/miniodata
+
+# Docs
+**/.hugo_build.lock
+docs/resources
+docs/public
+
+# whatno console UI
+console/web/node_modules/
+console/web/dist/*
+!console/web/dist/.gitkeep
+console/web/tsconfig.tsbuildinfo
+
+# local test junk
+*.txt.cookie
+c?.txt
+cookies.txt

@@ -1,0 +1,71 @@
+# Builds and pushes the multi-arch kremhub image to Docker Hub whenever a
+# version tag (v*) is pushed. Requires repo secrets:
+#   DOCKERHUB_USERNAME  (e.g. nyj5979)
+#   DOCKERHUB_TOKEN     (Docker Hub access token with read/write)
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./console/... ./registry/auth/kremhub/
+      - run: go vet ./console/... ./registry/auth/kremhub/ ./cmd/kremhub-backup/
+      - name: store and backup tests on MySQL
+        env:
+          KREMHUB_TEST_MYSQL_ADMIN_URL: mysql://root:root@127.0.0.1:3306/mysql
+        run: go test ./console/store/ ./cmd/kremhub-backup/
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe needs tags for the baked-in version
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/kremhub
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          # Pin the baked-in version to the release tag. The trailing -X wins
+          # over the git-describe value from the Dockerfile's version stage.
+          build-args: |
+            LDFLAGS=-s -w -X github.com/distribution/distribution/v3/version.version=${{ steps.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

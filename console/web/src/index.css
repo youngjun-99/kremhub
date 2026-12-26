@@ -1,0 +1,319 @@
+/* Layer order first: Astryx components sit between Tailwind's reset and its utilities. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+:root {
+  color-scheme: light;
+  --kh-tape: oklch(86% 0.16 95);
+  --kh-ink: oklch(20% 0.006 260);
+  --kh-field: oklch(23% 0.006 260);
+  --kh-tape-pressed: oklch(80% 0.16 92);
+  --kh-field-ink: oklch(98.2% 0.002 260);
+  --kh-field-muted: oklch(80% 0.005 260);
+  --kh-field-faint: oklch(66% 0.005 260);
+  --kh-field-rule: oklch(34% 0.006 260);
+  --kh-page: light-dark(oklch(98.2% 0.002 260), oklch(20.5% 0.006 260));
+  --kh-rail: light-dark(oklch(96% 0.003 260), oklch(18% 0.006 260));
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--kh-page);
+  }
+  body {
+    min-width: 320px;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Korean wraps between words, not inside them. */
+  :lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  ::selection {
+    background: var(--kh-tape);
+    color: var(--kh-ink);
+  }
+}
+
+@layer components {
+  /* Names the registry owns: repositories, tags, accounts, globs. */
+  .ident {
+    font-family: var(--font-family-code);
+    font-size: 0.93em;
+    font-weight: 500;
+    word-break: break-word;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A white work surface on the paper floor. */
+  .panel {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-container);
+    background: var(--color-background-surface);
+    overflow: hidden;
+  }
+
+  /* Where you are: the item is painted yellow, like the open repository. */
+  .astryx-side-nav-item[data-selected] {
+    background: var(--kh-tape);
+    color: var(--kh-ink);
+    --color-text-primary: var(--kh-ink);
+    --color-text-accent: var(--kh-ink);
+    --color-icon-primary: var(--kh-ink);
+    --color-icon-accent: var(--kh-ink);
+  }
+  .astryx-side-nav-item[data-selected] :is(svg, span) {
+    color: var(--kh-ink);
+  }
+
+  .back-link {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 8px;
+    align-self: flex-start;
+    border-radius: var(--radius-element);
+    color: var(--color-text-secondary);
+    font-size: 14px;
+  }
+  .back-link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .back-link:hover {
+      color: var(--color-text-primary);
+    }
+  }
+  @media (pointer: coarse) {
+    .back-link {
+      min-height: 44px;
+    }
+  }
+
+  /* ── repositories as elements ── */
+  .element {
+    display: flex;
+    height: 128px;
+    min-width: 0;
+    flex-direction: column;
+    padding: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-element);
+    background: var(--color-background-surface);
+    color: var(--color-text-primary);
+    touch-action: manipulation;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+  .element-symbol {
+    margin-block: auto;
+    font-size: 36px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .element-name {
+    font-size: 24px;
+    line-height: 32px;
+  }
+  .element-empty {
+    border-style: dashed;
+    background: transparent;
+    color: var(--color-text-secondary);
+  }
+  .element-here {
+    width: 80px;
+    height: 80px;
+    flex-shrink: 0;
+    align-items: center;
+    border-color: transparent;
+    background: var(--kh-tape);
+    color: var(--kh-ink);
+  }
+  a.element:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.element:hover {
+      border-color: var(--kh-tape);
+      background: var(--kh-tape);
+      color: var(--kh-ink);
+    }
+  }
+  a.element:active {
+    border-color: var(--kh-tape-pressed);
+    background: var(--kh-tape-pressed);
+    color: var(--kh-ink);
+  }
+
+  /* Each group is a column of the table, four tiles deep. */
+  .element-table {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 32px 24px;
+  }
+  .element-group {
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .element-column {
+    display: grid;
+    grid-auto-columns: 144px;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--rows), auto);
+    gap: 4px;
+  }
+  .element-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 144px);
+    gap: 4px;
+  }
+  @media (max-width: 767px) {
+    .element-table {
+      flex-flow: column nowrap;
+      align-items: stretch;
+    }
+    .element-column,
+    .element-row {
+      grid-auto-flow: row;
+      grid-template-rows: none;
+      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    }
+    .element {
+      height: 112px;
+    }
+    .element-here {
+      width: 64px;
+      height: 64px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .element {
+      transition: none;
+    }
+  }
+}
+
+@layer components {
+  .page-frame {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    width: 100%;
+    max-width: 1360px;
+    margin-inline: auto;
+    padding: 32px;
+  }
+  @media (max-width: 767px) {
+    .page-frame {
+      gap: 28px;
+      padding: 20px 16px 40px;
+    }
+  }
+
+  .page-notice {
+    width: 100%;
+    max-width: 1360px;
+    margin-inline: auto;
+    padding: 24px 32px 0;
+  }
+  @media (max-width: 767px) {
+    .page-notice {
+      padding: 16px 16px 0;
+    }
+  }
+
+  .mark-tile {
+    fill: var(--kh-tape);
+  }
+  .mark-k {
+    fill: var(--kh-ink);
+  }
+
+  /* ── sign-in field ── */
+  .auth-field {
+    color-scheme: dark;
+    background: var(--kh-field);
+    color: var(--kh-field-ink);
+  }
+  .auth-field-muted {
+    color: var(--kh-field-muted);
+  }
+  .periodic {
+    display: grid;
+    width: 100%;
+    max-width: 1000px;
+    margin-inline: auto;
+    grid-template-columns: repeat(18, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto) 16px repeat(2, auto);
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .periodic > * {
+    display: grid;
+    aspect-ratio: 1;
+    place-items: center;
+    border-radius: 3px;
+  }
+  .periodic-cell {
+    border: 1px solid var(--kh-field-rule);
+    color: var(--kh-field-faint);
+  }
+  .periodic-k svg {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ── storage floor plan ── */
+  .floor {
+    position: relative;
+    width: 100%;
+  }
+  .floor > li {
+    position: absolute;
+    padding: 2px;
+  }
+  .bay-cell {
+    display: block;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--color-neutral);
+    color: var(--color-text-primary);
+    line-height: 20px;
+  }
+  .floor > li:first-child .bay-cell {
+    background: var(--kh-tape);
+    color: var(--kh-ink);
+  }
+  a.bay-cell:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    a.bay-cell:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+}
