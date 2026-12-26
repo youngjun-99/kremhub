@@ -1,7 +1,6 @@
 // KremHub's Astryx theme. The colours are the Kremer homepage's own tokens
 // (homepage/src/tokens.css): graphite and paper with one safety yellow. Yellow
-// marks where you are: the open page, the open repository, the tile under the
-// pointer.
+// marks one thing: the image `latest` points at.
 import { defineTheme } from "@astryxdesign/core/theme";
 
 const paper = "oklch(98.2% 0.002 260)";
@@ -41,7 +40,7 @@ export const kremhubTheme = defineTheme({
     "--color-icon-accent": ["oklch(52% 0.11 80)", tape],
     "--focus-outline-color": "var(--color-accent)",
 
-    "--color-background-body": [paper, "oklch(20.5% 0.006 260)"],
+    "--color-background-body": ["#ffffff", "oklch(20.5% 0.006 260)"],
     "--color-background-surface": ["#ffffff", field],
     "--color-background-card": ["#ffffff", field],
     "--color-background-popover": ["#ffffff", "oklch(27% 0.006 260)"],
@@ -85,10 +84,10 @@ export const kremhubTheme = defineTheme({
     "--color-text-blue": [ink, fieldInk],
     "--color-icon-blue": [muted, fieldMuted],
 
-    "--radius-inner": "3px",
-    "--radius-element": "4px",
-    "--radius-container": "6px",
-    "--radius-page": "6px",
+    "--radius-inner": "5px",
+    "--radius-element": "8px",
+    "--radius-container": "10px",
+    "--radius-page": "10px",
     "--size-element-sm": "30px",
     "--size-element-md": "36px",
     "--size-element-lg": "44px",

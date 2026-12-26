@@ -7,12 +7,12 @@ const ids = (role: "admin" | "developer") =>
 describe("role navigation", () => {
   it("shows an admin every page", () => {
     expect(ids("admin")).toEqual([
-      "repositories", "scans", "secrets", "robots", "trusted-ips", "immutability", "retention",
-      "storage", "webhooks", "backup", "logs", "users", "session", "maintenance",
+      "repositories", "secrets", "robots", "trusted-ips", "immutability", "retention", "scans",
+      "storage", "backup", "users", "session", "webhooks", "logs", "maintenance",
     ]);
   });
   it("shows a developer only the shared pages", () => {
-    expect(ids("developer")).toEqual(["repositories", "scans", "secrets", "immutability"]);
+    expect(ids("developer")).toEqual(["repositories", "secrets", "immutability", "scans"]);
   });
 });
 

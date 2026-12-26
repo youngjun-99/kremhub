@@ -22,7 +22,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // keep the browser chrome (mobile address bar) in step with the page
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", mode === "dark" ? "#17191c" : "#f8f9fa");
+      ?.setAttribute("content", mode === "dark" ? "#17191c" : "#ffffff");
   }, [mode]);
 
   const toggle = () => {

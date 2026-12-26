@@ -25,8 +25,8 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 - Sessions the nginx-proxy-guard way — a JWT carrying only a session id plus a revocable DB
   session row; no HA, so an in-process cache replaces Valkey
 - htpasswd auth is **removed** — leftover htpasswd config fails startup with a migration hint
-- Folder your builds with path-style names (`alpha/app`, `live/app`) — the console groups
-  repositories by their first path segment
+- Path-style names (`alpha/app`, `live/app`) work — the console lists repositories by their
+  last push and searches the whole name
 - Image retention: cap how many images each repository keeps (global default + per-repo
   override) — the ones pushed longest ago are deleted automatically, `latest` is always kept;
   scheduled garbage collection then frees their layers
@@ -354,7 +354,7 @@ docker run -d -p 5000:5000 -p 5001:5001 -v kremhub:/var/lib/registry nyj5979/kre
 - DB는 **postgres** 또는 **MySQL 8** (`KREMHUB_DATABASE_URL`), 없으면 **sqlite** 자동 폴백
 - 로그인 유지는 nginx-proxy-guard 방식 — JWT + 폐기 가능한 DB 세션 레코드, HA가 없으므로 Valkey 대신 인프로세스 캐시
 - htpasswd 인증은 **제거(deprecated)** — 설정에 남아 있으면 마이그레이션 안내와 함께 기동 실패
-- 경로형 이름(`alpha/app`, `live/app`)으로 빌드를 폴더링 — 콘솔이 첫 경로 세그먼트로 저장소를 그룹핑
+- 경로형 이름(`alpha/app`, `live/app`) 지원 — 콘솔은 저장소를 마지막 push 순으로 보여 주고 전체 이름으로 검색
 - 이미지 보관 한도: 레포당 최대 이미지 수 지정(전역 기본값 + 레포별 오버라이드) — 초과 시
   push한 지 오래된 이미지부터 자동 삭제, `latest`가 가리키는 이미지는 항상 유지. 레이어는 예약된 GC가 정리
 

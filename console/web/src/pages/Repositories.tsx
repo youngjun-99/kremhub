@@ -1,25 +1,26 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { Heading } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Heading, Text } from "@astryxdesign/core/Text";
 import { ArrowLeft, Search } from "lucide-react";
 import {
   api,
   formatBytes,
+  formatDate,
+  formatWhen,
   type ManifestInfo,
   type RepoPolicy,
+  type RepositoryImage,
+  type RepositoryList,
   type Role,
 } from "../api";
-import { ElementTile } from "../ElementTile";
-import { assignSymbols, groupRepos } from "../elements";
 import { useLang } from "../i18n";
 import { imageRef, useRegistryHost } from "../registry";
-import { linkClick, navigate, useSearch } from "../route";
+import { linkClick, navigate, repoPath, useSearch } from "../route";
 import {
   Actions,
-  Block,
   Button,
   CopyButton,
-  DataTable,
   EmptyState,
   ErrorLine,
   errorText,
@@ -27,32 +28,38 @@ import {
   ICON,
   inRange,
   Loading,
-  Muted,
   NumberField,
   Page,
   PageHeader,
   Snippet,
-  When,
 } from "../ui";
 
 type Manifest = ManifestInfo | "failed" | undefined;
 
-/** Manifest details for every tag, filled in as each request returns. */
-function useManifests(repository: string, tags: string[] | null) {
+/** Last pushed first; repositories without a known push follow by name. */
+export function byLastPush(list: RepositoryList): string[] {
+  const at = (repo: string) => list.latest[repo]?.pushedAt ?? "";
+  return [...list.repositories].sort(
+    (a, b) => at(b).localeCompare(at(a)) || a.localeCompare(b),
+  );
+}
+
+/** Manifest details for every image, filled in as each request returns. */
+function useManifests(repository: string, images: RepositoryImage[] | null) {
   const [manifests, setManifests] = useState<Record<string, Manifest>>({});
   useEffect(() => {
     let alive = true;
     setManifests({});
-    for (const tag of tags ?? []) {
+    for (const { digest, tags } of images ?? []) {
       const set = (value: Manifest) => {
-        if (alive) setManifests((old) => ({ ...old, [tag]: value }));
+        if (alive) setManifests((old) => ({ ...old, [digest]: value }));
       };
-      api.getManifest(repository, tag).then(set, () => set("failed"));
+      api.getManifest(repository, tags[0]).then(set, () => set("failed"));
     }
     return () => {
       alive = false;
     };
-  }, [repository, tags]);
+  }, [repository, images]);
   return manifests;
 }
 
@@ -134,62 +141,122 @@ function ImageLimit({ repository }: { repository: string }) {
   );
 }
 
-function RepositoryDetail({
+function Version({
   repository,
-  symbol,
-  isAdmin,
-  onChanged,
-  onDeleted,
-  onError,
+  image,
+  manifest,
+  onDelete,
 }: {
   repository: string;
-  symbol: string;
-  isAdmin: boolean;
-  /** a tag was deleted */
-  onChanged: () => void;
-  onDeleted: () => void;
-  onError: (message: string | null) => void;
+  image: RepositoryImage;
+  manifest: Manifest;
+  onDelete?: () => unknown;
 }) {
   const { t } = useLang();
   const host = useRegistryHost();
-  const [tags, setTags] = useState<string[] | null>(null);
-  const manifests = useManifests(repository, tags);
+  const isLatest = image.tags.includes("latest");
+  const [name, ...rest] = image.tags;
+  const others = rest.filter((tag) => tag !== "latest");
+  const ref = imageRef(host, repository, name);
+  const info = manifest === "failed" ? undefined : manifest;
+  const platforms = info?.platforms?.filter((platform) => !platform.startsWith("unknown"));
+  return (
+    <li className="version" data-latest={isLatest || undefined}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Heading level={3} className="version-name">
+          {name}
+        </Heading>
+        {isLatest && name !== "latest" && <span className="chip">latest</span>}
+        {others.map((tag) => (
+          <span key={tag} className="chip chip-plain">
+            {tag}
+          </span>
+        ))}
+        <span className="ms-auto inline-flex items-center gap-1.5">
+          <CopyButton text={ref} describe={ref} />
+          {onDelete && (
+            <Actions
+              target={`${repository}:${name}`}
+              more={[
+                { label: t("delete"), confirm: t("deleteTagWarn"), danger: true, run: onDelete },
+              ]}
+            />
+          )}
+        </span>
+      </div>
+      <p className="version-meta">
+        {image.since && (
+          <time dateTime={image.since} title={formatDate(image.since)}>
+            {t(image.pushed ? "pushedWhen" : "builtWhen").replace("{when}", formatWhen(image.since))}
+          </time>
+        )}
+        <span className="tabular">
+          {manifest === undefined ? "…" : info ? formatBytes(info.totalSize) : "—"}
+        </span>
+        <span>{(platforms?.length ? platforms.join(", ") : info?.architecture) ?? ""}</span>
+        <span className="ident" title={image.digest}>
+          {image.digest.replace("sha256:", "").slice(0, 12)}
+        </span>
+      </p>
+    </li>
+  );
+}
+
+function RepositoryDetail({
+  repository,
+  isAdmin,
+  hasBack,
+  onChanged,
+  onDeleted,
+}: {
+  repository: string;
+  isAdmin: boolean;
+  /** the list is not on screen, so there is a link back to it */
+  hasBack: boolean;
+  /** an image was deleted */
+  onChanged: () => void;
+  onDeleted: () => void;
+}) {
+  const { t } = useLang();
+  const host = useRegistryHost();
+  const [images, setImages] = useState<RepositoryImage[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const manifests = useManifests(repository, images);
 
   const load = useCallback(() => {
-    setTags(null);
     api
       .listTags(repository)
-      .then((r) => setTags(r.tags))
-      .catch((e) => onError(errorText(e)));
-  }, [repository, onError]);
+      .then((r) => setImages(r.images))
+      .catch((e) => setError(errorText(e)));
+  }, [repository]);
   useEffect(load, [load]);
 
-  // "…" while the manifest is on its way, "—" when there is nothing to show
-  const read = (tag: string, value: (info: ManifestInfo) => string | undefined) => {
-    const info = manifests[tag];
-    if (info === undefined) return "…";
-    return (info !== "failed" && value(info)) || "—";
+  const attempt = async (work: () => Promise<unknown>, done: () => void) => {
+    try {
+      await work();
+      setError(null);
+      done();
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   return (
-    <section aria-label={repository} className="flex min-w-0 flex-col gap-6">
-      <a className="back-link" href="/repositories" onClick={linkClick("/repositories")}>
-        <ArrowLeft {...ICON} />
-        {t("allRepositories")}
-      </a>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <span className="element element-here" aria-hidden="true" translate="no">
-            <span className="element-symbol">{symbol}</span>
-          </span>
-          <div className="flex min-w-0 flex-col gap-1">
-            <Heading level={1} className="ident element-name break-all">
-              {repository}
-            </Heading>
-            <Text type="supporting">
-              {tags === null ? t("loading") : `${t("tagCount")} ${tags.length}`}
-            </Text>
-          </div>
+    <section aria-label={repository} className="split-detail">
+      {hasBack && (
+        <a className="back-link" href="/repositories" onClick={linkClick("/repositories")}>
+          <ArrowLeft {...ICON} />
+          {t("allRepositories")}
+        </a>
+      )}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <Heading level={1} className="repo-name">
+            {repository}
+          </Heading>
+          <p className="mt-1 text-secondary">
+            {images === null ? t("loading") : t("versionCount").replace("{n}", String(images.length))}
+          </p>
         </div>
         {isAdmin && (
           <div className="flex items-center gap-1">
@@ -201,225 +268,129 @@ function RepositoryDetail({
                   label: t("deleteRepo"),
                   confirm: t("deleteRepoWarn"),
                   danger: true,
-                  run: async () => {
-                    try {
-                      await api.deleteRepository(repository);
-                      onDeleted();
-                    } catch (e) {
-                      onError(errorText(e));
-                    }
-                  },
+                  run: () => attempt(() => api.deleteRepository(repository), onDeleted),
                 },
               ]}
             />
           </div>
         )}
       </div>
-
-      {tags === null ? (
-        <Loading />
+      <ErrorLine error={error} />
+      {images === null ? (
+        !error && <Loading />
+      ) : images.length === 0 ? (
+        <EmptyState title={t("noTags")} />
       ) : (
-        <DataTable
-          label={repository}
-          rows={tags}
-          rowKey={(tag) => tag}
-          empty={t("noTags")}
-          columns={[
-            {
-              key: "tag",
-              header: t("tag"),
-              cell: (tag) => <span className="ident">{tag}</span>,
-            },
-            {
-              key: "digest",
-              header: t("digest"),
-              cell: (tag) => {
-                const info = manifests[tag];
-                const digest = info && info !== "failed" ? info.digest : undefined;
-                return (
-                  <span className="ident text-secondary" title={digest}>
-                    {read(tag, (i) => (i.digest ?? "").replace("sha256:", "").slice(0, 12))}
-                  </span>
-                );
-              },
-            },
-            {
-              key: "platform",
-              header: t("platform"),
-              cell: (tag) => (
-                <Muted>
-                  {read(tag, (i) => (i.platforms?.length ? i.platforms.join(", ") : i.architecture))}
-                </Muted>
-              ),
-            },
-            {
-              key: "built",
-              header: t("built"),
-              cell: (tag) => {
-                const info = manifests[tag];
-                return info && info !== "failed" && info.created ? (
-                  <When at={info.created} />
-                ) : (
-                  <Muted>{read(tag, () => undefined)}</Muted>
-                );
-              },
-            },
-            {
-              key: "size",
-              header: t("size"),
-              align: "end",
-              cell: (tag) => (
-                <span className="tabular whitespace-nowrap">
-                  {read(tag, (i) => formatBytes(i.totalSize))}
-                </span>
-              ),
-            },
-          ]}
-          actions={(tag) => {
-            const ref = imageRef(host, repository, tag);
-            return (
-              <span className="inline-flex items-center gap-1.5">
-                <CopyButton text={ref} describe={ref} />
-                {isAdmin && (
-                  <Actions
-                    target={`${repository}:${tag}`}
-                    more={[
-                      {
-                        label: t("delete"),
-                        confirm: t("deleteTagWarn"),
-                        danger: true,
-                        run: async () => {
-                          try {
-                            await api.deleteManifest(repository, tag);
-                            onError(null);
-                            load();
-                            onChanged();
-                          } catch (e) {
-                            onError(errorText(e));
-                          }
-                        },
-                      },
-                    ]}
-                  />
-                )}
-              </span>
-            );
-          }}
-        />
+        <>
+          <PullCommand reference={imageRef(host, repository, images[0].tags[0])} />
+          <div className="flex flex-col gap-5">
+            <Heading level={2}>{t("versionHistory")}</Heading>
+            <ol className="versions">
+              {images.map((image) => (
+                <Version
+                  key={image.digest}
+                  repository={repository}
+                  image={image}
+                  manifest={manifests[image.digest]}
+                  onDelete={
+                    isAdmin
+                      ? () =>
+                          attempt(
+                            () => api.deleteManifest(repository, image.tags[0]),
+                            () => {
+                              load();
+                              onChanged();
+                            },
+                          )
+                      : undefined
+                  }
+                />
+              ))}
+            </ol>
+          </div>
+        </>
       )}
     </section>
   );
 }
 
-function Table({
-  repos,
-  tagCounts,
-}: {
-  repos: string[];
-  tagCounts: Record<string, number>;
-}) {
-  const { t } = useLang();
-  const query = new URLSearchParams(useSearch()).get("q") ?? "";
-  // symbols come from the whole registry, so a search never renames a tile
-  const symbols = useMemo(() => assignSymbols(repos), [repos]);
-  const groups = useMemo(
-    () => groupRepos(repos.filter((r) => r.toLowerCase().includes(query.trim().toLowerCase()))),
-    [repos, query],
-  );
-  const search = (value: string) =>
-    navigate(`/repositories${value ? `?q=${encodeURIComponent(value)}` : ""}`, { replace: true });
-
+function PullCommand({ reference }: { reference: string }) {
+  const command = `docker pull ${reference}`;
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <div className="w-full sm:w-72">
-          <TextInput
-            type="search"
-            width="100%"
-            label={t("findRepository")}
-            isLabelHidden
-            placeholder={t("findRepository")}
-            startIcon={<Search {...ICON} />}
-            value={query}
-            onChange={search}
-            hasClear
-            hasSpellCheck={false}
-            autoCapitalize="none"
-          />
-        </div>
-        <Text type="supporting">{t("tileLegend")}</Text>
-      </div>
-      <div role="status" className="sr-only">
-        {query && groups.length === 0 ? t("noRepositoryMatch") : ""}
-      </div>
-      {groups.length === 0 ? (
-        <EmptyState
-          title={t("noRepositoryMatch")}
-          action={<Button label={t("clearSearch")} onClick={() => search("")} />}
-        />
-      ) : (
-        <div className="element-table">
-          {groups.map((group) => (
-            <section
-              // "\u0000" cannot appear in a repository name
-              key={group.folder ?? "\u0000root"}
-              aria-label={group.folder ?? t("ungrouped")}
-              className="flex min-w-0 flex-col gap-2"
-            >
-              <Heading level={2} className="element-group">
-                {group.folder === null ? (
-                  t("ungrouped")
-                ) : (
-                  <span className="ident">{group.folder}/</span>
-                )}
-              </Heading>
-              <ul
-                className="element-column"
-                style={{ "--rows": Math.min(4, group.repos.length) } as CSSProperties}
-              >
-                {group.repos.map((repo) => (
-                  <li key={repo} className="min-w-0">
-                    <ElementTile
-                      repository={repo}
-                      symbol={symbols.get(repo)!}
-                      tags={tagCounts[repo]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-    </>
+    <div className="pull">
+      <code className="ident">{command}</code>
+      <CopyButton text={command} describe={command} />
+    </div>
   );
 }
 
-/** Repositories next to the open one, to move between them without going back. */
-function Neighbours({
-  repository,
-  repos,
-  tagCounts,
+function RepositoryListPane({
+  data,
+  open,
 }: {
-  repository: string;
-  repos: string[];
-  tagCounts: Record<string, number>;
+  data: RepositoryList;
+  /** the repository shown next to the list */
+  open: string | null;
 }) {
   const { t } = useLang();
-  const symbols = useMemo(() => assignSymbols(repos), [repos]);
-  const group = groupRepos(repos).find((g) => g.repos.includes(repository));
-  const others = group?.repos.filter((repo) => repo !== repository) ?? [];
-  if (others.length === 0) return null;
+  const search = useSearch();
+  const query = new URLSearchParams(search).get("q") ?? "";
+  const repos = useMemo(() => byLastPush(data), [data]);
+  const shown = repos.filter((repo) => repo.toLowerCase().includes(query.trim().toLowerCase()));
+  const setQuery = (value: string) =>
+    navigate(window.location.pathname + (value ? `?q=${encodeURIComponent(value)}` : ""), {
+      replace: true,
+    });
+
   return (
-    <Block title={group!.folder === null ? t("ungrouped") : `${group!.folder}/ ${t("neighbours")}`}>
-      <ul className="element-row">
-        {others.map((repo) => (
-          <li key={repo} className="min-w-0">
-            <ElementTile repository={repo} symbol={symbols.get(repo)!} tags={tagCounts[repo]} />
-          </li>
-        ))}
+    <aside className="split-list" aria-label={t("pickRepository")}>
+      <div className="split-list-head">
+        <Heading level={open === null ? 1 : 2} className="split-list-title">
+          {t("reposTitle")}
+        </Heading>
+        <TextInput
+          type="search"
+          width="100%"
+          label={t("findRepository")}
+          isLabelHidden
+          placeholder={t("findRepository")}
+          startIcon={<Search {...ICON} />}
+          value={query}
+          onChange={setQuery}
+          hasClear
+          hasSpellCheck={false}
+          autoCapitalize="none"
+        />
+      </div>
+      <div role="status" className={shown.length ? "sr-only" : "px-3 text-secondary"}>
+        {shown.length === 0 ? t("noRepositoryMatch") : ""}
+      </div>
+      <ul className="flex flex-col gap-0.5">
+        {shown.map((repo) => {
+          const latest = data.latest[repo];
+          const path = `/repositories/${repoPath(repo)}${search}`;
+          return (
+            <li key={repo}>
+              <a
+                className="repo-item"
+                href={path}
+                onClick={linkClick(path)}
+                aria-current={repo === open ? "page" : undefined}
+              >
+                <span className="repo-item-name">{repo}</span>
+                <span className="repo-item-end">
+                  {latest?.pushedAt ? formatWhen(latest.pushedAt) : ""}
+                </span>
+                <span className="ident truncate">{latest?.tag ?? "—"}</span>
+                <span className="repo-item-end tabular">
+                  {latest?.size ? formatBytes(latest.size) : ""}
+                </span>
+              </a>
+            </li>
+          );
+        })}
       </ul>
-    </Block>
+    </aside>
   );
 }
 
@@ -433,10 +404,8 @@ export function Repositories({
 }) {
   const { t } = useLang();
   const host = useRegistryHost();
-  const [data, setData] = useState<{
-    repositories: string[];
-    tagCounts: Record<string, number>;
-  } | null>(null);
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [data, setData] = useState<RepositoryList | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -449,60 +418,52 @@ export function Repositories({
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
-  // an error about one repository does not follow to the next page
-  useEffect(() => setError(null), [selected]);
 
-  const repos = data?.repositories ?? [];
-  // a repository that no longer exists goes back to the table
-  const missing = data !== null && selected !== null && !repos.includes(selected);
+  // a repository that no longer exists goes back to the list
+  const missing = data !== null && selected !== null && !data.repositories.includes(selected);
   useEffect(() => {
     if (missing) navigate("/repositories", { replace: true });
   }, [missing]);
 
-  if (selected && !missing) {
+  if (data === null || data.repositories.length === 0) {
     return (
       <Page>
+        <PageHeader title={t("reposTitle")} />
         <ErrorLine error={error} />
         {data === null ? (
           !error && <Loading />
         ) : (
           <>
-            <RepositoryDetail
-              key={selected}
-              repository={selected}
-              symbol={assignSymbols(repos).get(selected)!}
-              isAdmin={role === "admin"}
-              onError={setError}
-              onChanged={load}
-              onDeleted={() => {
-                navigate("/repositories", { replace: true });
-                load();
-              }}
+            <EmptyState title={t("reposEmpty")} />
+            <Snippet
+              label={t("pushFirstImage")}
+              code={`docker push ${host ?? "<registry-host>"}/<repository>:<tag>`}
             />
-            <Neighbours repository={selected} repos={repos} tagCounts={data.tagCounts} />
           </>
         )}
       </Page>
     );
   }
 
+  const named = missing ? null : selected;
+  // side by side there is always one open: the last one pushed to
+  const open = named ?? (wide ? byLastPush(data)[0] : null);
   return (
-    <Page>
-      <PageHeader title={t("reposTitle")} desc={t("reposDesc")} />
-      <ErrorLine error={error} />
-      {data === null ? (
-        !error && <Loading />
-      ) : repos.length === 0 ? (
-        <>
-          <EmptyState title={t("reposEmpty")} />
-          <Snippet
-            label={t("pushFirstImage")}
-            code={`docker push ${host ?? "<registry-host>"}/<repository>:<tag>`}
-          />
-        </>
-      ) : (
-        <Table repos={repos} tagCounts={data.tagCounts} />
+    <div className="split">
+      {(wide || open === null) && <RepositoryListPane data={data} open={open} />}
+      {open !== null && (
+        <RepositoryDetail
+          key={open}
+          repository={open}
+          isAdmin={role === "admin"}
+          hasBack={!wide}
+          onChanged={load}
+          onDeleted={() => {
+            navigate("/repositories", { replace: true });
+            load();
+          }}
+        />
       )}
-    </Page>
+    </div>
   );
 }

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -90,7 +93,118 @@ type image struct {
 	digest   string
 	tags     []string
 	since    time.Time // last push, else build time; zero when unknown
+	pushed   bool      // since is a push the console saw
 	isLatest bool
+}
+
+// images groups the tags of a repository by digest, oldest first: the order in
+// which the image limit removes them, and the reverse of what the console
+// shows. Images of unknown age sort last. Tags that do not resolve are skipped.
+func (h *Handler) images(ctx context.Context, repo string, tags []string) ([]*image, error) {
+	byDigest := map[string]*image{}
+	for _, tag := range tags {
+		digest, err := h.registry.resolveDigest(repo, tag)
+		if err != nil {
+			continue
+		}
+		img := byDigest[digest]
+		if img == nil {
+			img = &image{digest: digest}
+			byDigest[digest] = img
+		}
+		img.tags = append(img.tags, tag)
+		if tag == "latest" {
+			img.isLatest = true
+		}
+	}
+
+	// The push time the console saw decides what is recent. Images pushed
+	// before it kept track fall back to their build time.
+	states, err := h.store.ListRegistryTagStates(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, state := range states {
+		if img := byDigest[state.Digest]; img != nil && state.PushedAt != nil && state.PushedAt.After(img.since) {
+			img.since, img.pushed = *state.PushedAt, true
+		}
+	}
+	images := make([]*image, 0, len(byDigest))
+	for _, img := range byDigest {
+		if img.since.IsZero() {
+			if mi, err := h.registry.manifest(repo, img.digest); err == nil && mi.Created != nil {
+				img.since = *mi.Created
+			}
+		}
+		images = append(images, img)
+	}
+	sort.Slice(images, func(i, j int) bool {
+		a, b := images[i], images[j]
+		if a.since.IsZero() != b.since.IsZero() {
+			return b.since.IsZero()
+		}
+		if !a.since.Equal(b.since) {
+			return a.since.Before(b.since)
+		}
+		return a.digest < b.digest
+	})
+	return images, nil
+}
+
+var versionTag = regexp.MustCompile(`^v?\d+\.\d`)
+
+// byName puts the tag people know an image by first: the most exact version
+// (1.2.3 before 1.2), then other names, then "latest".
+func byName(tags []string) []string {
+	rank := func(tag string) int {
+		switch {
+		case versionTag.MatchString(tag):
+			return 0
+		case tag != "latest":
+			return 1
+		default:
+			return 2
+		}
+	}
+	sorted := slices.Clone(tags)
+	slices.SortFunc(sorted, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+	return sorted
+}
+
+// imageView is one image as the console lists it.
+type imageView struct {
+	Digest string     `json:"digest"`
+	Tags   []string   `json:"tags"` // the name to show comes first
+	Since  *time.Time `json:"since,omitempty"`
+	// Pushed is false when Since is the build time.
+	Pushed bool `json:"pushed"`
+}
+
+// newestFirst turns the removal order into the reading order.
+func newestFirst(images []*image) []imageView {
+	views := make([]imageView, 0, len(images))
+	for _, img := range images {
+		view := imageView{Digest: img.digest, Tags: byName(img.tags), Pushed: img.pushed}
+		if !img.since.IsZero() {
+			view.Since = &img.since
+		}
+		views = append(views, view)
+	}
+	slices.Reverse(views)
+	// what nobody knows the age of goes below the images with a date
+	slices.SortStableFunc(views, func(a, b imageView) int {
+		switch {
+		case (a.Since == nil) == (b.Since == nil):
+			return 0
+		case a.Since == nil:
+			return 1
+		default:
+			return -1
+		}
+	})
+	return views
 }
 
 // EnforceRepoLimits deletes the oldest images from repositories that exceed
@@ -140,58 +254,13 @@ func (h *Handler) enforceRepo(repo string, limit int) (int, error) {
 		return 0, nil // cannot exceed the limit with fewer tags than images
 	}
 
-	// Group tags by digest: one image may carry several tags.
-	byDigest := map[string]*image{}
-	for _, tag := range tags {
-		digest, err := h.registry.resolveDigest(repo, tag)
-		if err != nil {
-			continue
-		}
-		img := byDigest[digest]
-		if img == nil {
-			img = &image{digest: digest}
-			byDigest[digest] = img
-		}
-		img.tags = append(img.tags, tag)
-		if tag == "latest" {
-			img.isLatest = true
-		}
-	}
-	if len(byDigest) <= limit {
-		return 0, nil
-	}
-
-	// The push time the console saw decides what is recent. Images pushed
-	// before it kept track fall back to their build time.
-	states, err := h.store.ListRegistryTagStates(context.Background(), repo)
+	images, err := h.images(context.Background(), repo, tags)
 	if err != nil {
 		return 0, err
 	}
-	for _, state := range states {
-		if img := byDigest[state.Digest]; img != nil && state.PushedAt != nil && state.PushedAt.After(img.since) {
-			img.since = *state.PushedAt
-		}
+	if len(images) <= limit {
+		return 0, nil
 	}
-	images := make([]*image, 0, len(byDigest))
-	for _, img := range byDigest {
-		if img.since.IsZero() {
-			if mi, err := h.registry.manifest(repo, img.digest); err == nil && mi.Created != nil {
-				img.since = *mi.Created
-			}
-		}
-		images = append(images, img)
-	}
-	// Oldest first. Images of unknown age sort last and are never deleted.
-	sort.Slice(images, func(i, j int) bool {
-		a, b := images[i], images[j]
-		if a.since.IsZero() != b.since.IsZero() {
-			return b.since.IsZero()
-		}
-		if !a.since.Equal(b.since) {
-			return a.since.Before(b.since)
-		}
-		return a.digest < b.digest
-	})
 
 	deleted := 0
 	remaining := len(images)

@@ -302,6 +302,22 @@ export interface ManifestInfo {
   created?: string;
 }
 
+export interface RepositoryList {
+  repositories: string[];
+  tagCounts: Record<string, number>;
+  /** the image pushed last to each repository */
+  latest: Record<string, { tag: string; pushedAt?: string; size?: number }>;
+}
+
+/** One image with every tag that points at it, the name to show first. */
+export interface RepositoryImage {
+  digest: string;
+  tags: string[];
+  since?: string;
+  /** false when since is the build time, because the push was not recorded */
+  pushed: boolean;
+}
+
 export const api = {
   login: (username: string, password: string) =>
     req<{ user: User }>("POST", "/api/auth/login", { username, password }),
@@ -420,7 +436,7 @@ export const api = {
 
   getRegistry: () => req<{ host: string }>("GET", "/api/registry"),
   listRepositories: () =>
-    req<{ repositories: string[]; tagCounts: Record<string, number> }>("GET", "/api/repositories"),
+    req<RepositoryList>("GET", "/api/repositories"),
   deleteRepository: (repository: string) =>
     req<{ ok: boolean }>(
       "DELETE",
@@ -442,7 +458,7 @@ export const api = {
   cleanupNow: () =>
     req<{ deleted: number }>("POST", "/api/maintenance/cleanup"),
   listTags: (repository: string) =>
-    req<{ repository: string; tags: string[] }>(
+    req<{ repository: string; tags: string[]; images: RepositoryImage[] }>(
       "GET",
       `/api/tags?repository=${encodeURIComponent(repository)}`,
     ),

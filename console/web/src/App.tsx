@@ -16,7 +16,7 @@ import { AccountModal } from "./pages/AccountModal";
 import { ForcePasswordChange } from "./pages/ForcePasswordChange";
 import { Login } from "./pages/Login";
 import { Repositories } from "./pages/Repositories";
-import { useSegments } from "./route";
+import { linkClick, useSegments } from "./route";
 import { ssoResult } from "./sso";
 import { ThemeToggle } from "./theme";
 import { ErrorLine, ICON, Loading, Notice, Status } from "./ui";
@@ -68,17 +68,11 @@ function Rail({
 }) {
   const { t } = useLang();
   const name = user.displayName || user.username;
-  // on a short window the rail scrolls: keep the current page in sight
-  useEffect(() => {
-    document
-      .querySelector(".astryx-side-nav-item[data-selected]")
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active.id]);
   return (
       <SideNav
-        header={<SideNavHeading heading="KremHub" icon={<KremhubMark size={28} />} headingHref="/" />}
+        header={<SideNavHeading heading="KremHub" icon={<KremhubMark size={32} />} headingHref="/" />}
         footer={
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <div className="flex flex-col gap-2">
             <div className="flex items-center gap-1">
               <div className="min-w-0 grow">
                 <DropdownMenu
@@ -127,21 +121,39 @@ function Rail({
           </div>
         }
       >
-        {navForRole(user.role).map((group) => (
-          <SideNavSection key={group.title} title={t(group.title)}>
-            {group.pages.map((page) => (
-              <SideNavItem
-                key={page.id}
-                label={t(page.label)}
-                icon={<page.icon {...ICON} />}
-                size="sm"
-                href={page.path}
-                isSelected={page.id === active.id}
-              />
-            ))}
-          </SideNavSection>
-        ))}
+        <SideNavSection title={t("navMain")} isHeaderHidden>
+          {navForRole(user.role).map((group) => (
+            <SideNavItem
+              key={group.title}
+              label={t(group.title)}
+              icon={<group.icon {...ICON} size={18} />}
+              href={group.pages[0].path}
+              isSelected={group.pages.some((page) => page.id === active.id)}
+            />
+          ))}
+        </SideNavSection>
       </SideNav>
+  );
+}
+
+/** The pages of the open place, as tabs. A place with one page has none. */
+function Tabs({ user, active }: { user: User; active: NavPage }) {
+  const { t } = useLang();
+  const group = navForRole(user.role).find((g) => g.pages.some((page) => page.id === active.id));
+  if (!group || group.pages.length < 2) return null;
+  return (
+    <nav className="tabs" aria-label={t(group.title)}>
+      {group.pages.map((page) => (
+        <a
+          key={page.id}
+          href={page.path}
+          onClick={linkClick(page.path)}
+          aria-current={page.id === active.id ? "page" : undefined}
+        >
+          {t(page.label)}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -263,6 +275,7 @@ export default function App() {
           {sso.ok ? <Notice>{t(sso.message)}</Notice> : <ErrorLine error={t(sso.message)} />}
         </div>
       )}
+      <Tabs user={user} active={page!} />
       <Suspense fallback={<Loading />}>
         <PageContent
           key={page!.id}

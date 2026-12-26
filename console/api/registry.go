@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/distribution/distribution/v3/console/store"
 	registryclient "github.com/distribution/distribution/v3/internal/client"
 	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
@@ -408,17 +409,26 @@ func (h *Handler) handleListRepositories(w http.ResponseWriter, r *http.Request)
 	if repos == nil {
 		repos = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repositories": repos, "tagCounts": h.tagCounts(repos)})
+	counts, latest := h.repositorySummaries(r.Context(), repos)
+	writeJSON(w, http.StatusOK, map[string]any{"repositories": repos, "tagCounts": counts, "latest": latest})
 }
 
-// tagCounts reads how many tags each repository has, a few at a time. A
-// repository whose tags cannot be read is left out.
-func (h *Handler) tagCounts(repos []string) map[string]int {
+// latestImage is the image pushed last to a repository.
+type latestImage struct {
+	Tag      string     `json:"tag"`
+	PushedAt *time.Time `json:"pushedAt,omitempty"`
+	Size     int64      `json:"size,omitempty"`
+}
+
+// repositorySummaries reads how many tags each repository has and which image
+// was pushed last, a few repositories at a time. What cannot be read is left out.
+func (h *Handler) repositorySummaries(ctx context.Context, repos []string) (map[string]int, map[string]latestImage) {
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
 		slots  = make(chan struct{}, 8)
 		counts = make(map[string]int, len(repos))
+		latest = make(map[string]latestImage, len(repos))
 	)
 	for _, repo := range repos {
 		wg.Add(1)
@@ -430,13 +440,64 @@ func (h *Handler) tagCounts(repos []string) map[string]int {
 			if err != nil {
 				return
 			}
+			image, ok := h.latestImage(ctx, repo, tags)
 			mu.Lock()
+			defer mu.Unlock()
 			counts[repo] = len(tags)
-			mu.Unlock()
+			if ok {
+				latest[repo] = image
+			}
 		}()
 	}
 	wg.Wait()
-	return counts
+	return counts, latest
+}
+
+// latestImage finds the image pushed last and the tag people know it by.
+func (h *Handler) latestImage(ctx context.Context, repo string, tags []string) (latestImage, bool) {
+	if len(tags) == 0 {
+		return latestImage{}, false
+	}
+	states, err := h.store.ListRegistryTagStates(ctx, repo)
+	if err != nil {
+		return latestImage{}, false
+	}
+	var newest *store.RegistryTagState
+	for _, state := range states {
+		if state.PushedAt == nil || !slices.Contains(tags, state.Tag) {
+			continue
+		}
+		if newest == nil || state.PushedAt.After(*newest.PushedAt) {
+			newest = state
+		}
+	}
+	if newest == nil {
+		// pushed before the console kept track: only the name is known
+		if slices.Contains(tags, "latest") {
+			return latestImage{Tag: "latest"}, true
+		}
+		return latestImage{Tag: tags[len(tags)-1]}, true
+	}
+	names := []string{newest.Tag}
+	for _, state := range states {
+		if state.Digest == newest.Digest && slices.Contains(tags, state.Tag) {
+			names = append(names, state.Tag)
+		}
+	}
+	return latestImage{Tag: byName(names)[0], PushedAt: newest.PushedAt, Size: h.imageSize(repo, newest.Digest)}, true
+}
+
+// imageSize reads the size of an image once: a digest never changes content.
+func (h *Handler) imageSize(repo, digest string) int64 {
+	if size, ok := h.imageSizes.Load(digest); ok {
+		return size.(int64)
+	}
+	info, err := h.registry.manifest(repo, digest)
+	if err != nil {
+		return 0
+	}
+	h.imageSizes.Store(digest, info.TotalSize)
+	return info.TotalSize
 }
 
 func (h *Handler) handleListTags(w http.ResponseWriter, r *http.Request) {
@@ -452,7 +513,12 @@ func (h *Handler) handleListTags(w http.ResponseWriter, r *http.Request) {
 	if tags == nil {
 		tags = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repository": repo, "tags": tags})
+	images, err := h.images(r.Context(), repo, tags)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repository": repo, "tags": tags, "images": newestFirst(images)})
 }
 
 func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {

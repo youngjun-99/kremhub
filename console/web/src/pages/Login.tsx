@@ -5,37 +5,22 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import { Wordmark } from "../brand";
 import { LangToggle, useLang } from "../i18n";
-import { PeriodicTable } from "../PeriodicTable";
 import { ssoResult } from "../sso";
 import { ThemeToggle } from "../theme";
 import { Button, ErrorLine, errorText } from "../ui";
 
 /** Frame shared by the sign-in and forced password-change screens. */
 export function AuthShell({ children }: { children: ReactNode }) {
-  const { t } = useLang();
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[minmax(400px,480px)_minmax(0,1fr)]">
-      <div className="flex min-h-dvh flex-col px-6 py-6 sm:px-12">
-        <div className="flex items-center justify-between gap-3">
-          <Wordmark />
-          <span className="flex items-center gap-2">
-            <ThemeToggle />
-            <LangToggle />
-          </span>
-        </div>
-        <main className="mx-auto flex w-full max-w-[384px] grow flex-col justify-center py-10">
-          {children}
-        </main>
+    <div className="auth">
+      <main className="auth-card">
+        <Wordmark size={36} />
+        {children}
+      </main>
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <LangToggle />
       </div>
-      <aside className="auth-field hidden flex-col justify-center gap-12 px-12 py-10 lg:flex xl:px-16">
-        <PeriodicTable />
-        <div className="mx-auto w-full max-w-[1000px]">
-          <p className="text-[28px] leading-snug font-semibold text-balance">{t("loginLead")}</p>
-          <p className="auth-field-muted mt-2 max-w-[60ch] text-pretty text-[15px] leading-relaxed">
-            {t("loginLeadDesc")}
-          </p>
-        </div>
-      </aside>
     </div>
   );
 }
@@ -75,7 +60,7 @@ export function AuthForm({
       }}
     >
       <div className="flex flex-col gap-1">
-        <Heading level={1}>{title}</Heading>
+        <Heading level={1} className="auth-title">{title}</Heading>
         {desc && (
           <Text type="body" color="secondary" as="p">
             {desc}

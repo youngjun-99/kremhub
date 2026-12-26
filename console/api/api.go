@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/distribution/distribution/v3/console/session"
@@ -24,6 +25,8 @@ type Handler struct {
 	store    *store.Store
 	sessions *session.Manager
 	registry *registryClient
+	// imageSizes holds the size of images already read, by digest.
+	imageSizes sync.Map
 	// registryPort and registryTLS describe the registry's own listener,
 	// used to tell operators which address to log in and push to.
 	registryPort string

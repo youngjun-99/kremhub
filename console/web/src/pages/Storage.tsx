@@ -1,6 +1,5 @@
 import { Banner } from "@astryxdesign/core/Banner";
 import { CodeBlock } from "@astryxdesign/core/CodeBlock";
-import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Switch } from "@astryxdesign/core/Switch";
@@ -15,8 +14,6 @@ import {
   type RepositoryQuota,
   type StorageUsage,
 } from "../api";
-import { layoutBays } from "../bays";
-import { assignSymbols } from "../elements";
 import { useLang } from "../i18n";
 import { linkClick, repoPath } from "../route";
 import {
@@ -40,75 +37,13 @@ import {
 } from "../ui";
 
 const GC_CONFIRM = "DELETE_UNREFERENCED_BLOBS";
-const MAX_BAYS = 14;
 
-/** Storage as a floor plan: each repository a bay sized by its bytes, the largest one taped. */
-function FloorPlan({ usage }: { usage: Array<{ name: string; size: number }> }) {
-  const { t } = useLang();
-  const wide = useMediaQuery("(min-width: 768px)");
-  const floor = wide ? { w: 1000, h: 320 } : { w: 340, h: 380 };
-  const symbols = useMemo(() => assignSymbols(usage.map((row) => row.name)), [usage]);
-  const bays = useMemo(() => {
-    const rows = usage.filter((row) => row.size > 0);
-    const shown = rows.slice(0, MAX_BAYS);
-    const other = rows.slice(MAX_BAYS).reduce((sum, row) => sum + row.size, 0);
-    return layoutBays(
-      [
-        ...shown.map((row) => ({ ...row, link: true })),
-        ...(other > 0 ? [{ name: t("floorOther"), size: other, link: false }] : []),
-      ],
-      floor.w,
-      floor.h,
-    );
-  }, [usage, floor.w, floor.h, t]);
-
+/** How much of the registry one repository takes, against the largest one. */
+function Share({ size, largest }: { size: number; largest: number }) {
   return (
-    <ul className="floor" style={{ aspectRatio: `${floor.w} / ${floor.h}` }}>
-      {bays.map(({ item, x, y, w, h }) => {
-        const label = `${item.name}, ${formatBytes(item.size)}`;
-        // names that would not fit are left to the title and the table below
-        const fits = w > (wide ? 84 : 72) && h > 44;
-        const content = fits && (
-          <>
-            {item.link && w > (wide ? 110 : 96) && h > 96 && (
-              <span className="element-symbol block" aria-hidden="true">
-                {symbols.get(item.name)}
-              </span>
-            )}
-            <span className="ident block truncate">{item.name}</span>
-            <span className="tabular block truncate text-[13px]">{formatBytes(item.size)}</span>
-          </>
-        );
-        const href = `/repositories/${repoPath(item.name)}`;
-        return (
-          <li
-            key={item.name}
-            style={{
-              left: `${(x / floor.w) * 100}%`,
-              top: `${(y / floor.h) * 100}%`,
-              width: `${(w / floor.w) * 100}%`,
-              height: `${(h / floor.h) * 100}%`,
-            }}
-          >
-            {item.link ? (
-              <a
-                className={`bay-cell ${fits ? "px-2.5 py-2" : ""}`}
-                href={href}
-                onClick={linkClick(href)}
-                title={label}
-                aria-label={label}
-              >
-                {content}
-              </a>
-            ) : (
-              <span className={`bay-cell ${fits ? "px-2.5 py-2" : ""}`} title={label}>
-                {content}
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <span className="share" aria-hidden="true">
+      <span style={{ inlineSize: `${largest > 0 ? (size / largest) * 100 : 0}%` }} />
+    </span>
   );
 }
 
@@ -178,7 +113,6 @@ function Usage() {
               hint={t("logicalReferencedHint")}
             />
           </dl>
-          {rows.some((row) => row.size > 0) && <FloorPlan usage={rows} />}
           <DataTable
             label={t("floorTitle")}
             rows={rows}
@@ -188,7 +122,20 @@ function Usage() {
               {
                 key: "repo",
                 header: t("repository"),
-                cell: (row) => <span className="ident">{row.name}</span>,
+                cell: (row) => (
+                  <a
+                    className="ident underline-offset-4 hover:underline"
+                    href={`/repositories/${repoPath(row.name)}`}
+                    onClick={linkClick(`/repositories/${repoPath(row.name)}`)}
+                  >
+                    {row.name}
+                  </a>
+                ),
+              },
+              {
+                key: "share",
+                header: t("usageShare"),
+                cell: (row) => <Share size={row.size} largest={rows[0].size} />,
               },
               {
                 key: "bytes",

@@ -1,22 +1,6 @@
 // The rail: every page of the console, where it lives and who sees it. The
 // paths are the ones the console has always used, so old bookmarks still work.
-import {
-  Archive,
-  Bot,
-  Boxes,
-  FileClock,
-  HardDrive,
-  History,
-  KeyRound,
-  Lock,
-  MonitorSmartphone,
-  Network,
-  ScanSearch,
-  UserRound,
-  Webhook,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
+import { Box, HardDrive, KeyRound, Lock, Settings2, type LucideIcon } from "lucide-react";
 import type { Role } from "./api";
 import type { MsgKey } from "./i18n";
 
@@ -40,51 +24,60 @@ export interface NavPage {
   id: PageId;
   path: string;
   label: MsgKey;
-  icon: LucideIcon;
   roles: Role[];
 }
 
 const ALL: Role[] = ["admin", "developer"];
 const ADMIN: Role[] = ["admin"];
 
-export const NAV: Array<{ title: MsgKey; pages: NavPage[] }> = [
+export interface NavGroup {
+  title: MsgKey;
+  icon: LucideIcon;
+  pages: NavPage[];
+}
+
+/** Five places in the rail; the pages of a place are tabs at the top of it. */
+export const NAV: NavGroup[] = [
   {
-    title: "navRegistry",
-    pages: [
-      { id: "repositories", path: "/repositories", label: "tabRepositories", icon: Boxes, roles: ALL },
-      { id: "scans", path: "/scans", label: "tabScans", icon: ScanSearch, roles: ALL },
-    ],
+    title: "tabRepositories",
+    icon: Box,
+    pages: [{ id: "repositories", path: "/repositories", label: "tabRepositories", roles: ALL }],
   },
   {
     title: "navAccess",
+    icon: KeyRound,
     pages: [
-      { id: "secrets", path: "/secrets", label: "tabSecrets", icon: KeyRound, roles: ALL },
-      { id: "robots", path: "/settings/robots", label: "subRobots", icon: Bot, roles: ADMIN },
-      { id: "trusted-ips", path: "/policies/trusted-ips", label: "navTrustedIps", icon: Network, roles: ADMIN },
+      { id: "secrets", path: "/secrets", label: "tabSecrets", roles: ALL },
+      { id: "robots", path: "/settings/robots", label: "subRobots", roles: ADMIN },
+      { id: "trusted-ips", path: "/policies/trusted-ips", label: "navTrustedIps", roles: ADMIN },
     ],
   },
   {
     title: "navProtection",
+    icon: Lock,
     pages: [
-      { id: "immutability", path: "/policies", label: "navImmutability", icon: Lock, roles: ALL },
-      { id: "retention", path: "/policies/retention", label: "navRetention", icon: History, roles: ADMIN },
+      { id: "immutability", path: "/policies", label: "navImmutability", roles: ALL },
+      { id: "retention", path: "/policies/retention", label: "navRetention", roles: ADMIN },
+      { id: "scans", path: "/scans", label: "tabScans", roles: ALL },
     ],
   },
   {
-    title: "navOperations",
+    title: "navStorage",
+    icon: HardDrive,
     pages: [
-      { id: "storage", path: "/operations/storage", label: "subStorageGc", icon: HardDrive, roles: ADMIN },
-      { id: "webhooks", path: "/operations/webhooks", label: "subWebhooks", icon: Webhook, roles: ADMIN },
-      { id: "backup", path: "/operations/backup", label: "subBackup", icon: Archive, roles: ADMIN },
-      { id: "logs", path: "/logs", label: "tabLogs", icon: FileClock, roles: ADMIN },
+      { id: "storage", path: "/operations/storage", label: "subStorageGc", roles: ADMIN },
+      { id: "backup", path: "/operations/backup", label: "subBackup", roles: ADMIN },
     ],
   },
   {
-    title: "navConsole",
+    title: "navSettings",
+    icon: Settings2,
     pages: [
-      { id: "users", path: "/settings/users", label: "subUsers", icon: UserRound, roles: ADMIN },
-      { id: "session", path: "/settings/session", label: "subSession", icon: MonitorSmartphone, roles: ADMIN },
-      { id: "maintenance", path: "/settings/maintenance", label: "subMaintenance", icon: Wrench, roles: ADMIN },
+      { id: "users", path: "/settings/users", label: "subUsers", roles: ADMIN },
+      { id: "session", path: "/settings/session", label: "subSession", roles: ADMIN },
+      { id: "webhooks", path: "/operations/webhooks", label: "subWebhooks", roles: ADMIN },
+      { id: "logs", path: "/logs", label: "tabLogs", roles: ADMIN },
+      { id: "maintenance", path: "/settings/maintenance", label: "subMaintenance", roles: ADMIN },
     ],
   },
 ];
