@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/distribution/distribution/v3/console/store"
 	registryclient "github.com/distribution/distribution/v3/internal/client"
-	"github.com/distribution/distribution/v3/internal/registrymaintenance"
 	"github.com/distribution/distribution/v3/internal/repositoryname"
 	kremhubauth "github.com/distribution/distribution/v3/registry/auth/kremhub"
 	"github.com/distribution/reference"
@@ -81,7 +79,11 @@ func (c *registryClient) getJSON(path, accept string, v any) (http.Header, error
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("registry %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+		err := fmt.Errorf("registry %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+		if resp.StatusCode == http.StatusNotFound {
+			err = fmt.Errorf("%w: %w", errRegistryNotFound, err)
+		}
+		return nil, err
 	}
 	if v != nil {
 		if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
@@ -126,11 +128,17 @@ func nextLink(header string) string {
 	return u.Path
 }
 
+var errRegistryNotFound = errors.New("not found")
+
+// tags lists the tags of a repository. The registry answers "not found" for a
+// repository that never got a tag, although the catalog lists it: it has none.
 func (c *registryClient) tags(repo string) ([]string, error) {
 	var out struct {
 		Tags []string `json:"tags"`
 	}
-	if _, err := c.getJSON("/v2/"+repo+"/tags/list", "", &out); err != nil {
+	if _, err := c.getJSON("/v2/"+repo+"/tags/list", "", &out); errors.Is(err, errRegistryNotFound) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 	return out.Tags, nil
@@ -537,56 +545,6 @@ func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
-}
-
-// handleDeleteRepository removes a whole repository (every tag and manifest
-// reference) by deleting its storage subtree. Content-addressed blobs stay
-// behind until `registry garbage-collect`; they are unreachable meanwhile.
-func (h *Handler) handleDeleteRepository(w http.ResponseWriter, r *http.Request) {
-	if !registrymaintenance.BeginMutation() {
-		writeError(w, http.StatusServiceUnavailable, "registry maintenance in progress")
-		return
-	}
-	defer registrymaintenance.EndMutation()
-	repo, ok := repoParam(w, r)
-	if !ok {
-		return
-	}
-	if h.storageRoot == "" {
-		writeError(w, http.StatusNotImplemented, "repository deletion requires filesystem storage")
-		return
-	}
-	tags, err := h.registry.tags(repo)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	for _, tag := range tags {
-		immutable, err := h.store.IsTagImmutable(r.Context(), repo, tag)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "tag policy unavailable")
-			return
-		}
-		if immutable {
-			writeError(w, http.StatusConflict, "repository contains immutable tag "+tag)
-			return
-		}
-	}
-	// repoNamePattern forbids path traversal (no empty or dot-only segments).
-	dir := filepath.Join(h.storageRoot, "docker", "registry", "v2", "repositories", filepath.FromSlash(repo))
-	if _, err := os.Stat(dir); err != nil {
-		if os.IsNotExist(err) {
-			writeError(w, http.StatusNotFound, "repository not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *Handler) handleDeleteManifest(w http.ResponseWriter, r *http.Request) {

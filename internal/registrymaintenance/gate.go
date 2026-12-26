@@ -27,12 +27,18 @@ func BeginMutation() bool {
 func EndMutation() { gate.Lock(); gate.active--; gate.Unlock() }
 
 // Pause rejects new mutations and waits for mutations already inside the registry to finish.
+// Only one caller holds the pause: another waits for its Resume, so that a short
+// operation cannot reopen the registry in the middle of a garbage collection.
 func Pause(ctx context.Context) error {
-	gate.Lock()
-	gate.paused = true
-	gate.Unlock()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
+	for !takePause() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 	for {
 		gate.Lock()
 		active := gate.active
@@ -48,6 +54,17 @@ func Pause(ctx context.Context) error {
 		}
 	}
 }
+
+func takePause() bool {
+	gate.Lock()
+	defer gate.Unlock()
+	if gate.paused {
+		return false
+	}
+	gate.paused = true
+	return true
+}
+
 func Resume() { gate.Lock(); gate.paused = false; gate.Unlock() }
 
 var removed struct {

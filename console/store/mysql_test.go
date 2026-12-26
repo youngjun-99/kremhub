@@ -404,3 +404,34 @@ func mysqlStore(t *testing.T) *Store {
 	t.Cleanup(func() { s.Close() })
 	return s
 }
+
+func TestMySQLForgetRepository(t *testing.T) {
+	s, ctx := mysqlStore(t), context.Background()
+	for _, repo := range []string{"team", "team/app"} {
+		for _, err := range []error{
+			s.RecordManifestPush(ctx, repo, "v1", "sha256:a", time.Now()),
+			s.SetRepoPolicy(ctx, repo, 7),
+			s.SetRepositoryQuota(ctx, repo, 100, map[string]int64{"sha256:a": 40}),
+		} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.ForgetRepository(ctx, "team"); err != nil {
+		t.Fatal(err)
+	}
+	for repo, want := range map[string]int{"team": 0, "team/app": 1} {
+		states, err := s.ListRegistryTagStates(ctx, repo)
+		if err != nil || len(states) != want {
+			t.Errorf("%s: tag states %v %v, want %d", repo, states, err, want)
+		}
+		if _, err := s.GetRepoPolicy(ctx, repo); (err == nil) != (want == 1) {
+			t.Errorf("%s: image limit: %v", repo, err)
+		}
+		quota, err := s.GetRepositoryQuota(ctx, repo)
+		if err != nil || quota.LimitBytes != 100 || quota.UsedBytes != int64(40*want) {
+			t.Errorf("%s: quota %+v %v", repo, quota, err)
+		}
+	}
+}

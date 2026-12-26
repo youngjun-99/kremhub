@@ -437,10 +437,11 @@ export const api = {
   getRegistry: () => req<{ host: string }>("GET", "/api/registry"),
   listRepositories: () =>
     req<RepositoryList>("GET", "/api/repositories"),
-  deleteRepository: (repository: string) =>
+  /** Without `withImages` the server refuses a repository that has images. */
+  deleteRepository: (repository: string, withImages: boolean) =>
     req<{ ok: boolean }>(
       "DELETE",
-      `/api/repository?repository=${encodeURIComponent(repository)}`,
+      `/api/repository?repository=${encodeURIComponent(repository)}${withImages ? "&withImages=true" : ""}`,
     ),
   getRepoPolicy: (repository: string) =>
     req<RepoPolicy>(

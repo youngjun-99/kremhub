@@ -20,6 +20,19 @@ PUT|DELETE               /api/tag-immutability-rules/{id}
 
 Example body: `{"repositoryGlob":"production/*","tagGlob":"v[0-9]*"}`.
 
+## Repository deletion
+
+An Admin can delete a whole repository. One without tags is deleted right away;
+one that still has tags answers `409` unless `withImages=true` is given, and the
+console asks before it sends that. Repositories below it (`team/app` when
+`team` is deleted) are not touched. The image limit of the repository goes with
+it, its quota and retention rule stay. Layer data is freed by the next garbage
+collection. Pushes are refused for the moment the deletion takes.
+
+```text
+DELETE                   /api/repository?repository=org/team/image[&withImages=true]
+```
+
 ## Trusted push addresses
 
 An Admin can let specific addresses push without `docker login`. A request that

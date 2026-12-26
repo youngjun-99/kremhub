@@ -35,3 +35,23 @@ func TestPauseWaitsForActiveAndRejectsNewMutations(t *testing.T) {
 	}
 	EndMutation()
 }
+
+func TestSecondPauseWaitsForTheFirst(t *testing.T) {
+	if err := Pause(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := Pause(ctx); err == nil {
+		t.Fatal("two callers hold the pause")
+	}
+	if BeginMutation() {
+		EndMutation()
+		t.Fatal("the pause that gave up reopened the registry")
+	}
+	Resume()
+	if err := Pause(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	Resume()
+}

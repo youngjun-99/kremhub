@@ -220,13 +220,19 @@ function RepositoryDetail({
   const { t } = useLang();
   const host = useRegistryHost();
   const [images, setImages] = useState<RepositoryImage[] | null>(null);
+  // counts tags as well: a broken tag has no image but is still content
+  const [content, setContent] = useState(0);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const manifests = useManifests(repository, images);
 
   const load = useCallback(() => {
     api
       .listTags(repository)
-      .then((r) => setImages(r.images))
+      .then((r) => {
+        setImages(r.images);
+        setContent(r.images.length || r.tags.length);
+      })
       .catch((e) => setError(errorText(e)));
   }, [repository]);
   useEffect(load, [load]);
@@ -238,6 +244,18 @@ function RepositoryDetail({
       done();
     } catch (e) {
       setError(errorText(e));
+    }
+  };
+
+  const deleteRepository = async () => {
+    setDeleting(true);
+    try {
+      await api.deleteRepository(repository, content > 0);
+      onDeleted();
+    } catch (e) {
+      setError(errorText(e));
+      setDeleting(false);
+      load(); // an image may have been pushed since: the next try asks first
     }
   };
 
@@ -263,12 +281,15 @@ function RepositoryDetail({
             <ImageLimit key={repository} repository={repository} />
             <Actions
               target={repository}
-              more={[
+              primary={[
                 {
                   label: t("deleteRepo"),
-                  confirm: t("deleteRepoWarn"),
+                  // nothing to lose in an empty repository, so nothing to ask
+                  confirm:
+                    content > 0 ? t("deleteRepoWarn").replace("{n}", String(content)) : undefined,
                   danger: true,
-                  run: () => attempt(() => api.deleteRepository(repository), onDeleted),
+                  isDisabled: images === null || deleting,
+                  run: deleteRepository,
                 },
               ]}
             />

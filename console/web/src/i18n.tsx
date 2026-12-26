@@ -141,7 +141,7 @@ const en = {
     "Deletes this image digest, and with it every tag that points at it. This cannot be undone.",
   deleteRepo: "Delete repository",
   deleteRepoWarn:
-    "Removes every tag and manifest reference in this repository. Blob data is reclaimed at the next garbage collection. This cannot be undone.",
+    "This repository still has images ({n}). They are deleted with it and can no longer be pulled. This cannot be undone.",
 
   // operators
   operatorsTitle: "Operators",
@@ -651,7 +651,7 @@ const ko: typeof en = {
     "이 이미지 다이제스트를 삭제합니다. 같은 이미지를 가리키는 태그도 모두 사라지며 되돌릴 수 없습니다.",
   deleteRepo: "저장소 삭제",
   deleteRepoWarn:
-    "이 저장소의 모든 태그와 매니페스트 참조를 삭제합니다. blob 데이터는 다음 가비지 컬렉션 때 정리됩니다. 되돌릴 수 없습니다.",
+    "저장소에 있는 이미지 {n}개도 함께 지워지고 더 이상 pull할 수 없습니다. 되돌릴 수 없습니다.",
 
   // operators
   operatorsTitle: "운영자",

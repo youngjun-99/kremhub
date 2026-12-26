@@ -87,3 +87,29 @@ func (s *Store) GlobalMaxImages(ctx context.Context) int {
 	}
 	return n
 }
+
+// ForgetRepository drops what the console recorded about a deleted repository:
+// its tags, its image limit and the bytes counted against its quota. Quota and
+// retention rules stay, since they may be set up before a repository exists.
+func (s *Store) ForgetRepository(ctx context.Context, repo string) error {
+	return s.retryConflicts(ctx, func() error {
+		tx, err := s.beginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		for _, query := range []string{
+			`DELETE FROM registry_tag_state WHERE repository = ?`,
+			`DELETE FROM registry_manifest_state WHERE repository = ?`,
+			`DELETE FROM repo_policy WHERE repo = ?`,
+			`DELETE FROM repository_quota_reservation WHERE repository = ?`,
+			`DELETE FROM repository_quota_blob WHERE repository = ?`,
+			`UPDATE repository_quota SET used_bytes = 0 WHERE repository = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, s.rebind(query), repo); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	})
+}
